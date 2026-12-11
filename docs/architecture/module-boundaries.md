@@ -37,7 +37,7 @@ Monitoring domain owns:
 - MonitorID;
 - CheckID;
 - TargetURL;
-- immutable Monitor;
+- Monitor (immutable identity/creation time; target URL and paused state mutate only through their use cases);
 - normalized CheckResult vocabulary and invariants;
 - pure Availability policy with explicit outcome and freshness reasons.
 
@@ -54,28 +54,34 @@ Implemented capabilities include:
 5. GetLatestCheckResult
 6. GetMonitorAvailability
 7. ListMonitors
+8. GetMonitorScheduling
+9. SetMonitorScheduling
+10. DeleteMonitor
+11. GetMonitorHistory
+12. EditMonitorTarget
+13. GetMonitorIncidents
 
 Go application policy owns the fixed cadence, CheckRun deadline window, timeout/redirect work values, server-time decisions, no-work semantics, and completion/conflict mapping.
 
-ListMonitors reads a bounded durable inventory through its own port. No public update/delete/enable/disable/history use case exists. Availability is derived on read, without a materialized status projection.
+ListMonitors reads a bounded durable inventory through its own port. Scheduling, deletion, history, target edit and durable incident history are separate bounded use cases. Availability is derived on read (aligned with durable open-incident state), without a materialized status projection.
 
 ### Ports
 
 Monitoring defines narrow persistence contracts rather than a generic repository abstraction.
 
-The inventory port returns at most51 descending candidates, including explicit oversized-target markers. The application validates persisted keys, order and anchor bounds; the HTTP adapter owns exact JSON budgeting. Inventory never reads or mutates CheckRuns. Web owns one replacing page and cancellation, without classification, health fan-out or ownership guarantees.
+The inventory port returns at most 51 descending candidates, including explicit oversized-target markers. The application validates persisted keys, order and anchor bounds; the HTTP adapter owns exact JSON budgeting. Inventory never reads or mutates CheckRuns. Web owns one replacing page and cancellation, without classification, health fan-out or ownership guarantees.
 
 The execution port exposes only atomic claim/completion capabilities needed by the application layer.
 
 ### PostgreSQL Adapter
 
-The adapter owns hand-written SQL for `monitoring.monitors` and `monitoring.check_runs`.
+The adapter owns hand-written SQL for `monitoring.monitors`, `monitoring.check_runs`, `monitoring.incidents` and `monitoring.incident_state`. Completion also enforces the per-Monitor newest-50 retention window; claim reconciliation terminalizes expired pending runs in bounded, lock-ordered batches.
 
 Claim is transactionally bounded, uses row locking/`SKIP LOCKED`, reconciles expired pending work, and inserts one pending CheckRun. Completion terminalizes one pending run or validates an exact idempotent duplicate.
 
 ### HTTP Adapters
 
-The public adapter serves Monitor registration/read, latest terminal result, and current availability.
+The public adapter serves Monitor registration/read, inventory, latest terminal result, current availability, scheduling get/put, deletion, bounded history, target edit, and durable incident history. The internal adapter is served on a dedicated authenticated listener, separate from the public listener.
 
 The internal Checker adapter serves:
 
