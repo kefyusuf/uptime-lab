@@ -49,6 +49,10 @@ type getMonitorIncidents interface {
 	Execute(context.Context, domain.MonitorID, application.IncidentInput) (application.IncidentCandidates, error)
 }
 
+type listOpenIncidents interface {
+	Execute(context.Context, application.IncidentInput) (application.OpenIncidentCandidates, error)
+}
+
 // Handler adapts the public Monitoring HTTP contract to the existing application use cases.
 type Handler struct {
 	register        registerMonitor
@@ -62,6 +66,7 @@ type Handler struct {
 	history         getMonitorHistory
 	targetEdit      editMonitorTarget
 	incidents       getMonitorIncidents
+	openIncidents   listOpenIncidents
 	logger          *slog.Logger
 }
 
@@ -119,6 +124,10 @@ func (handler *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Requ
 	}
 	if request.URL.Path == monitorsPath {
 		handler.serveCollection(writer, request)
+		return
+	}
+	if handler.openIncidents != nil && path.Clean(request.URL.Path) == openIncidentsPath {
+		handler.serveOpenIncidents(writer, request)
 		return
 	}
 
@@ -225,6 +234,13 @@ func NewHandlerWithTargetEdit(register registerMonitor, get getMonitor, latest g
 func NewHandlerWithIncidents(register registerMonitor, get getMonitor, latest getLatestCheckResult, availability getMonitorAvailability, list listMonitors, schedulingGet getMonitorScheduling, schedulingSet setMonitorScheduling, deletion deleteMonitor, history getMonitorHistory, targetEdit editMonitorTarget, incidents getMonitorIncidents) *Handler {
 	handler := NewHandlerWithTargetEdit(register, get, latest, availability, list, schedulingGet, schedulingSet, deletion, history, targetEdit)
 	handler.incidents = incidents
+	return handler
+}
+
+// NewHandlerWithOpenIncidents adds the bounded cross-monitor open-incident read.
+func NewHandlerWithOpenIncidents(register registerMonitor, get getMonitor, latest getLatestCheckResult, availability getMonitorAvailability, list listMonitors, schedulingGet getMonitorScheduling, schedulingSet setMonitorScheduling, deletion deleteMonitor, history getMonitorHistory, targetEdit editMonitorTarget, incidents getMonitorIncidents, openIncidents listOpenIncidents) *Handler {
+	handler := NewHandlerWithIncidents(register, get, latest, availability, list, schedulingGet, schedulingSet, deletion, history, targetEdit, incidents)
+	handler.openIncidents = openIncidents
 	return handler
 }
 

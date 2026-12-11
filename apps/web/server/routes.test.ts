@@ -313,6 +313,38 @@ it('incidentsRouteForwarded', () => {
     path: '/monitors/id/incidents?limit=7&cursor=' + incidentsCursor,
   });
 });
+it('openIncidentsRouteForwarded', () => {
+  expect(matchApiRoute('/api/incidents', 'GET')).toEqual({
+    kind: 'forward',
+    method: 'GET',
+    path: '/incidents',
+  });
+  expect(matchApiRoute('/api/incidents?limit=7', 'GET')).toEqual({
+    kind: 'forward',
+    method: 'GET',
+    path: '/incidents?limit=7',
+  });
+  expect(
+    matchApiRoute('/api/incidents?cursor=' + incidentsCursor, 'GET'),
+  ).toEqual({
+    kind: 'forward',
+    method: 'GET',
+    path: '/incidents?cursor=' + incidentsCursor,
+  });
+  expect(matchApiRoute('/api/incidents', 'POST')).toEqual({
+    kind: 'reject',
+    status: 405,
+    allow: 'GET',
+  });
+  expect(matchApiRoute('/api/incidents?limit=0', 'GET')).toEqual({
+    kind: 'reject',
+    status: 400,
+  });
+  expect(matchApiRoute('/api/incidents/', 'GET')).toEqual({
+    kind: 'reject',
+    status: 400,
+  });
+});
 it('incidentsQueryValidated', () => {
   const cursor = 'A'.repeat(88);
   for (const bad of [

@@ -187,10 +187,10 @@ func composeMonitoring(pool *pgxpool.Pool, logger *slog.Logger) (http.Handler, h
 	}
 
 	repository := monitoringpostgres.NewRepository(pool)
-	publicModule := monitoring.NewModuleWithIncidents(repository, repository, repository, newMonitorID, productionClock, repository, repository, repository, repository, repository)
+	publicModule := monitoring.NewModuleWithOpenIncidents(repository, repository, repository, newMonitorID, productionClock, repository, repository, repository, repository, repository, repository)
 	executionModule := monitoring.NewExecutionModule(repository, newCheckID, newIncidentID, productionClock)
 
-	publicHandler := monitoringhttp.NewHandlerWithIncidents(
+	publicHandler := monitoringhttp.NewHandlerWithOpenIncidents(
 		publicModule.RegisterMonitor,
 		publicModule.GetMonitor,
 		publicModule.GetLatestCheckResult,
@@ -202,6 +202,7 @@ func composeMonitoring(pool *pgxpool.Pool, logger *slog.Logger) (http.Handler, h
 		publicModule.GetMonitorHistory,
 		publicModule.EditMonitorTarget,
 		publicModule.GetMonitorIncidents,
+		publicModule.ListOpenIncidents,
 	)
 	internalHandler := checkerhttp.NewHandler(
 		executionModule.ClaimDueCheck,

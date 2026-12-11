@@ -30,6 +30,10 @@ export function matchApiRoute(
   if (rawTarget !== '/api' && !rawTarget.startsWith('/api/'))
     return { kind: 'not_api' };
   if (rawTarget.endsWith('/')) return { kind: 'reject', status: 400 };
+  if (rawPath === '/api/incidents') {
+    if (method !== 'GET') return { kind: 'reject', status: 405, allow: 'GET' };
+    return { kind: 'forward', path: rawTarget.slice(4), method };
+  }
   if (/^\/api\/monitors\/[A-Za-z0-9-]+\/scheduling$/.test(rawTarget)) {
     if (method !== 'GET' && method !== 'PUT')
       return { kind: 'reject', status: 405, allow: 'GET, PUT' };
@@ -74,6 +78,12 @@ function validQueryFor(
     return true;
   if (
     /^\/api\/monitors\/[A-Za-z0-9-]+\/incidents$/.test(rawPath) &&
+    method === 'GET' &&
+    validateInventoryQuery(query)
+  )
+    return true;
+  if (
+    rawPath === '/api/incidents' &&
     method === 'GET' &&
     validateInventoryQuery(query)
   )

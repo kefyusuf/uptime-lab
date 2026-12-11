@@ -13,6 +13,7 @@ const entry = {
 const cursor = 'C'.repeat(88);
 function fakeClient(overrides: Partial<MonitorClient> = {}): MonitorClient {
   return {
+    listOpenIncidents: vi.fn(),
     getIncidents: vi.fn().mockResolvedValue({
       kind: 'success',
       data: { items: [entry], nextCursor: cursor },

@@ -160,6 +160,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/incidents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List currently open incidents across monitors
+         * @description Bounded page of currently open durable incidents across all Monitors, ordered by opening instant descending then Incident UUID descending. Default 20 and at most 50 rows. Only incidents without a resolution are included, and at most one open incident exists per Monitor. A cursor is a strict versioned ordering position, not an authorization or snapshot guarantee. Only optional limit and cursor query keys, each once in either order, are accepted. Reject noncanonical decimal limits, empty queries/values, duplicate or unknown keys, percent escapes, plus signs, semicolons, whitespace and query bodies. Raw queries are at most 128 ASCII bytes. HEAD is unsupported. All matched responses use no-store.
+         */
+        get: operations["listOpenIncidents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -339,6 +359,33 @@ export interface components {
         MonitorIncidentPage: {
             items: components["schemas"]["MonitorIncident"][];
             /** @description Last included key when more incidents exist, otherwise null. */
+            nextCursor: string | null;
+        } & unknown;
+        MonitorOpenIncident: {
+            /**
+             * Format: uuid
+             * @description Stable nonzero incident UUID.
+             */
+            incidentId: string;
+            /**
+             * Format: uuid
+             * @description Stable monitor UUID that owns the open incident.
+             */
+            monitorId: string;
+            /**
+             * Format: date-time
+             * @description Persisted UTC opening instant.
+             */
+            openedAt: string;
+            /**
+             * @description Classified failure reason that opened the incident.
+             * @enum {string}
+             */
+            openingReason: "unexpected_http_status" | "probe_failure";
+        };
+        MonitorOpenIncidentsPage: {
+            items: components["schemas"]["MonitorOpenIncident"][];
+            /** @description Last included key when more open incidents exist, otherwise null. */
             nextCursor: string | null;
         } & unknown;
     };
@@ -1243,6 +1290,74 @@ export interface operations {
                 };
             };
             /** @description Incident persistence read failed. */
+            500: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listOpenIncidents: {
+        parameters: {
+            query?: {
+                /** @description Canonical decimal integer without signs or leading zeroes. */
+                limit?: number;
+                /** @description Unpadded base64url of version3, persisted UTC microsecond opening instant and nonzero canonical Incident UUID. No client time reconstruction. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bounded open-incident page; no open incidents is a successful empty page. */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitorOpenIncidentsPage"];
+                };
+            };
+            /** @description Invalid open incident request or cursor. */
+            400: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid public API credentials. */
+            401: {
+                headers: {
+                    "WWW-Authenticate"?: "Bearer";
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported method. */
+            405: {
+                headers: {
+                    Allow?: "GET";
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Open incident persistence read failed. */
             500: {
                 headers: {
                     "Cache-Control"?: "no-store";

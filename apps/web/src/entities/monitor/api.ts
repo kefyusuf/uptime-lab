@@ -1,7 +1,11 @@
 import { requestJson } from '../../shared/api/http';
 import { decodeMonitorScheduling } from './scheduling';
 import { decodeInventoryPage, decodeInventoryProblem } from './inventory';
-import { decodeIncidentPage, decodeMonitorHistoryPage } from './decode';
+import {
+  decodeIncidentPage,
+  decodeMonitorHistoryPage,
+  decodeOpenIncidentPage,
+} from './decode';
 import {
   decodeAvailability,
   decodeLatestResult,
@@ -252,6 +256,42 @@ export function createMonitorClient(fetchImpl: typeof fetch): MonitorClient {
         return {
           kind: 'success',
           data: decodeIncidentPage(response.value),
+        };
+      } catch (error) {
+        return {
+          kind: 'error',
+          error: {
+            kind:
+              error instanceof ResponseDecodeError ||
+              error instanceof SyntaxError
+                ? 'invalid_response'
+                : 'transport',
+            message: 'Unable to read a valid server response.',
+          },
+        };
+      }
+    },
+    async listOpenIncidents(cursor, signal) {
+      try {
+        const path =
+          '/api/incidents' +
+          (cursor ? '?cursor=' + encodeURIComponent(cursor) : '');
+        const response = await requestJson(fetchImpl, path, {
+          method: 'GET',
+          signal,
+        });
+        if (response.status !== 200)
+          return {
+            kind: 'error',
+            error: {
+              kind: 'http',
+              status: response.status,
+              message: 'The open incident read failed.',
+            },
+          };
+        return {
+          kind: 'success',
+          data: decodeOpenIncidentPage(response.value),
         };
       } catch (error) {
         return {

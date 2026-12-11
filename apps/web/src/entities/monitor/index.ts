@@ -8,6 +8,8 @@ export type {
   MonitorHistoryPage,
   MonitorIncident,
   MonitorIncidentPage,
+  MonitorOpenIncident,
+  MonitorOpenIncidentPage,
   ClientError,
   ReadResult,
   CreateOutcome,

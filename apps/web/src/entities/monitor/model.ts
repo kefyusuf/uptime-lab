@@ -23,6 +23,16 @@ export interface MonitorIncidentPage {
   items: MonitorIncident[];
   nextCursor: string | null;
 }
+export interface MonitorOpenIncident {
+  incidentId: string;
+  monitorId: string;
+  openedAt: string;
+  openingReason: 'unexpected_http_status' | 'probe_failure';
+}
+export interface MonitorOpenIncidentPage {
+  items: MonitorOpenIncident[];
+  nextCursor: string | null;
+}
 export interface MonitorScheduling {
   state: 'active' | 'paused';
 }
@@ -116,6 +126,10 @@ export interface MonitorClient {
     cursor: string | null,
     signal: AbortSignal,
   ): Promise<ReadResult<MonitorIncidentPage>>;
+  listOpenIncidents(
+    cursor: string | null,
+    signal: AbortSignal,
+  ): Promise<ReadResult<MonitorOpenIncidentPage>>;
   listMonitors(
     input: { limit: number; cursor: string | null },
     signal: AbortSignal,

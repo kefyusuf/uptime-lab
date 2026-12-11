@@ -6,6 +6,8 @@ import type {
   MonitorHistoryPage,
   MonitorIncident,
   MonitorIncidentPage,
+  MonitorOpenIncident,
+  MonitorOpenIncidentPage,
 } from './model';
 
 export class ResponseDecodeError extends Error {
@@ -224,6 +226,53 @@ export function decodeIncidentPage(value: unknown): MonitorIncidentPage {
   const page = record(value, ['items', 'nextCursor']);
   if (!Array.isArray(page.items) || page.items.length > 50) return fail();
   const items = page.items.map((item) => decodeIncident(item));
+  const seen = new Set<string>();
+  for (const item of items) {
+    if (seen.has(item.incidentId)) return fail();
+    seen.add(item.incidentId);
+  }
+  if (
+    page.nextCursor !== null &&
+    (typeof page.nextCursor !== 'string' ||
+      !/^[A-Za-z0-9_-]{88}$/.test(page.nextCursor))
+  )
+    return fail();
+  if (items.length === 0 && page.nextCursor !== null) return fail();
+  return { items, nextCursor: page.nextCursor };
+}
+
+export function decodeOpenIncident(value: unknown): MonitorOpenIncident {
+  const object = record(value, [
+    'incidentId',
+    'monitorId',
+    'openedAt',
+    'openingReason',
+  ]);
+  for (const key of ['incidentId', 'monitorId', 'openedAt', 'openingReason']) {
+    if (!Object.hasOwn(object, key)) return fail();
+  }
+  const incidentId = uuid(object.incidentId);
+  const monitorId = uuid(object.monitorId);
+  const openedAt = timestamp(object.openedAt);
+  if (
+    object.openingReason !== 'unexpected_http_status' &&
+    object.openingReason !== 'probe_failure'
+  )
+    return fail();
+  return {
+    incidentId,
+    monitorId,
+    openedAt,
+    openingReason: object.openingReason,
+  };
+}
+
+export function decodeOpenIncidentPage(
+  value: unknown,
+): MonitorOpenIncidentPage {
+  const page = record(value, ['items', 'nextCursor']);
+  if (!Array.isArray(page.items) || page.items.length > 50) return fail();
+  const items = page.items.map((item) => decodeOpenIncident(item));
   const seen = new Set<string>();
   for (const item of items) {
     if (seen.has(item.incidentId)) return fail();

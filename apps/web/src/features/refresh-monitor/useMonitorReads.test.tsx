@@ -33,6 +33,7 @@ function client(): MonitorClient {
       kind: 'success',
       data: { items: [], nextCursor: null },
     }),
+    listOpenIncidents: vi.fn(),
     getIncidents: vi.fn().mockResolvedValue({
       kind: 'success',
       data: { items: [], nextCursor: null },

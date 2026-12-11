@@ -5,6 +5,8 @@ import {
   decodeAvailability,
   decodeIncident,
   decodeIncidentPage,
+  decodeOpenIncident,
+  decodeOpenIncidentPage,
   decodeLatestResult,
   decodeMonitor,
   ResponseDecodeError,
@@ -174,6 +176,27 @@ describe('public response decoding', () => {
       items: [],
       nextCursor: null,
     });
+  });
+  it('decodeAcceptsOpenIncidentPage', () => {
+    const page = incidentPage('open-incidents-page.json');
+    expect(decodeOpenIncidentPage(page)).toEqual(page);
+    expect(decodeOpenIncident(page.items[0])).toEqual(page.items[0]);
+    expect(
+      decodeOpenIncidentPage(fixture('open-incidents-empty.json')),
+    ).toEqual({
+      items: [],
+      nextCursor: null,
+    });
+  });
+  it('decodeRejectsMalformedOpenIncidentShape', () => {
+    const open = incidentPage('open-incidents-page.json').items[0];
+    for (const mutation of [
+      { ...open, extra: true },
+      { ...open, resolvedAt: '2026-11-01T12:05:00Z' },
+      { ...open, monitorId: 'not-a-uuid' },
+      { ...open, openingReason: 'future_reason' },
+    ])
+      expect(() => decodeOpenIncident(mutation)).toThrow(ResponseDecodeError);
   });
   it('decodeRejectsMismatchedIncidentShape', () => {
     const open = incidentPage('incidents-open.json').items[0];
