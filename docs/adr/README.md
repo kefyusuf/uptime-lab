@@ -37,6 +37,10 @@ Related Documentation
 - [ADR-0001 — Multi-runtime monorepo](0001-multi-runtime-monorepo.md)
 - [ADR-0002 — Control Plane and Execution Plane separation](0002-control-plane-and-execution-plane.md)
 - [ADR-0003 — Contract and data ownership](0003-contract-and-data-ownership.md)
+- [ADR-0004 — Availability alignment with durable incident state](0004-availability-incident-alignment.md)
+- [ADR-0005 — Dedicated authenticated internal listener](0005-internal-listener-authentication.md)
+- [ADR-0006 — Completion-scoped retention and bounded claim reconciliation](0006-retention-and-claim-reconciliation.md)
+- [ADR-0007 — Inventory budget, first-item limit, and target URL cap](0007-inventory-budget-and-target-cap.md)
 
 ## ADR Trigger
 

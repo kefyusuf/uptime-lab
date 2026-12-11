@@ -58,6 +58,30 @@ The controlled runtime-to-runtime contract used by the Go Control Plane and Rust
 
 An automated check that detects a forbidden architectural dependency or invariant violation.
 
+## CheckRun
+
+One durable execution attempt for a Monitor: claimed as a pending row, then terminalized exactly once with a normalized result kind, optional HTTP status/duration, and completion instant.
+
+## Availability Assessment
+
+The read-only `available`/`unavailable`/`unknown` verdict derived from the bounded newest-first terminal sequence at read time, with a reason and optional evidence link. It is a snapshot, not persisted state; a durable open incident aligns an `available` verdict to `unavailable/recovering`.
+
+## Incident
+
+A durable failure window for one Monitor, opened by the write-path fold after three consecutive failures and resolved after two consecutive successes. One row per window in `monitoring.incidents`, with per-Monitor streaks in `monitoring.incident_state`.
+
+## Scheduling State
+
+The durable `active`/`paused` desire for a Monitor. Pausing stops new claims; already-claimed work may still complete.
+
+## Keyset Cursor
+
+An opaque, versioned ordering position (persisted timestamp plus UUID) that resumes a bounded list exactly after the last returned row. It carries no ownership, authorization, or snapshot guarantee.
+
+## Retention Window
+
+The newest 50 terminal CheckRuns kept per Monitor. Older terminal rows are pruned inside the completion transaction; pending rows are never pruned by retention.
+
 ## Canonical Documentation
 
 Repository-owned documentation that is authoritative for a specific architecture boundary, ownership rule, flow, or decision.

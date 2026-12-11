@@ -2,7 +2,7 @@
 
 A production-disciplined uptime monitoring laboratory built around explicit boundaries between a React/TypeScript web client, a Go Control Plane, a Rust Checker, and PostgreSQL.
 
-Current availability is exposed by `GET /monitors/{monitorId}/availability` as a read-only assessment of the latest terminal CheckRun. It returns `status`, `reason`, UTC `evaluatedAt`, and terminal `evidence` (`checkId`, `completedAt`). A known Monitor without a terminal result returns `200 unknown/no_result` with evidence omitted; the raw latest-result route retains its empty `204`. Every matched availability response, including errors and `405`, uses `Cache-Control: no-store`; `HEAD` returns `405` with `Allow: GET`. No new persistence, reconciliation, history, or public deployment is introduced.
+Current availability is exposed by `GET /monitors/{monitorId}/availability` as a read-only assessment over the bounded newest-first terminal sequence (at most five rows; three consecutive failures confirm unavailable and two consecutive successes recover; a durable open incident keeps the assessment `unavailable/recovering` until the fold resolves it). It returns `status`, `reason`, UTC `evaluatedAt`, and terminal `evidence` (`checkId`, `completedAt`). A known Monitor without a terminal result returns `200 unknown/no_result` with evidence omitted; the raw latest-result route retains its empty `204`. Every matched availability response, including errors and `405`, uses `Cache-Control: no-store`; `HEAD` returns `405` with `Allow: GET`. No new persistence, reconciliation, history, or public deployment is introduced.
 
 ## Status
 
@@ -16,14 +16,14 @@ The **Single-Checker Execution Vertical Slice and the R2 local monitor-managemen
 - the internal Go/Rust claim/result contract;
 - the real Rust Checker with bounded HTTP/HTTPS execution;
 - deny-by-default production destination policy;
-- PostgreSQL migrations for `monitoring.monitors` and `monitoring.check_runs`;
+- PostgreSQL migrations (00001–00007) for `monitoring.monitors`, `monitoring.check_runs`, `monitoring.incidents` and `monitoring.incident_state`;
 - schema-aware readiness;
 - a real four-service Docker Compose topology;
 - cross-runtime Docker evidence from claim through terminal CheckRun persistence and public latest-result readback.
 
-The public Monitoring contract at `contracts/openapi/public.yaml` contains ten operations: `POST /monitors`, `GET /monitors`, `GET /monitors/{monitorId}`, `GET /monitors/{monitorId}/latest-result`, `GET /monitors/{monitorId}/availability`, `GET /monitors/{monitorId}/scheduling`, `PUT /monitors/{monitorId}/scheduling`, `DELETE /monitors/{monitorId}`, `GET /monitors/{monitorId}/history`, and `PATCH /monitors/{monitorId}`. The local browser discovers durable registrations and displays independent detail snapshots through a restricted same-origin gateway, with pause/resume, confirmed delete, bounded check-run history and target-URL edit controls. Pending work is invisible; raw `204` differs from availability `unknown/no_result`. The newest-50 terminal-row retention window is enforced inside claim reconciliation. Authentication/authorization and remote ingress/TLS remain deferred. See [local browser startup](docs/devops/local-development.md).
+The public Monitoring contract at `contracts/openapi/public.yaml` contains eleven operations: `POST /monitors`, `GET /monitors`, `GET /monitors/{monitorId}`, `GET /monitors/{monitorId}/latest-result`, `GET /monitors/{monitorId}/availability`, `GET /monitors/{monitorId}/scheduling`, `PUT /monitors/{monitorId}/scheduling`, `DELETE /monitors/{monitorId}`, `GET /monitors/{monitorId}/history`, `PATCH /monitors/{monitorId}`, and `GET /monitors/{monitorId}/incidents`. The local browser discovers durable registrations and displays independent detail snapshots through a restricted same-origin gateway, with pause/resume, confirmed delete, bounded check-run history and target-URL edit controls. Pending work is invisible; raw `204` differs from availability `unknown/no_result`. The newest-50 terminal-row retention window is enforced inside the completion transaction for that Monitor. Authentication/authorization and remote ingress/TLS remain deferred. See [local browser startup](docs/devops/local-development.md).
 
-Inventory uses persisted creation-time/UUID keyset positions, default20/max50 rows and a245760-byte JSON budget. The start page replaces one20-row page at a time, with Next, Refresh and manual Retry. Targets remain complete text. A first eligible target that cannot fit returns fixed500 and blocks older traversal without truncation or skipping. Listing provides no ownership or authorization boundary and remains local-only.
+Inventory uses persisted creation-time/UUID keyset positions, default 20/max 50 rows and a 245,760-byte JSON budget. The start page replaces one 20-row page at a time, with Next, Refresh and manual Retry. Targets remain complete text. A first eligible target that cannot fit returns fixed 500 and blocks older traversal without truncation or skipping. Listing provides no ownership or authorization boundary and remains local-only.
 
 ## Demo
 
@@ -49,10 +49,10 @@ Private and non-public destinations are deny-by-default in the production Checke
 
 ## Architecture
 
-- **React + TypeScript** owns local registration, bounded inventory, reopen and manual refresh in `apps/web`; its Node gateway forwards only the ten public Go operations.
+- **React + TypeScript** owns local registration, bounded inventory, reopen and manual refresh in `apps/web`; its Node gateway forwards only the eleven public Go operations.
 - **Go** owns product/domain coordination, public and internal API semantics, scheduling truth, PostgreSQL persistence, migrations, readiness, and CheckRun completion semantics.
 - **Rust** owns bounded network execution, destination validation, HTTP/HTTPS probing, transport normalization, and result delivery. Rust never accesses PostgreSQL directly.
-- **PostgreSQL** holds durable product state owned exclusively through Go. The Monitoring namespace contains `monitoring.monitors` and `monitoring.check_runs`.
+- **PostgreSQL** holds durable product state owned exclusively through Go. The Monitoring namespace contains `monitoring.monitors`, `monitoring.check_runs`, `monitoring.incidents` and `monitoring.incident_state`.
 - **Docker Compose** runs PostgreSQL, Go, Rust and compiled Web without canonical host ports. The explicit `compose.web-local.yaml` override exposes only Web on `127.0.0.1:4173` (configurable).
 
 C4 Level 1 system context (full view in [system context](docs/architecture/system-context.md)):

@@ -71,7 +71,7 @@ Current sources:
 - public: `contracts/openapi/public.yaml`;
 - internal: `contracts/openapi/internal.yaml`.
 
-The public Go adapter implements Monitor create/read, latest terminal result and current availability. Web forwards only these four operations.
+The public Go adapter implements the eleven contracted Monitor operations (registration, inventory, read, latest result, availability, scheduling, deletion, history, target edit, incidents). Web forwards only these eleven operations through its same-origin gateway.
 
 The internal Go/Rust contract implements exactly:
 
