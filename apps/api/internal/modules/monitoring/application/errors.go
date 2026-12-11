@@ -1,6 +1,10 @@
 package application
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+	"strings"
+)
 
 var (
 	// ErrInvalidInventoryQuery is the stable invalid inventory input result.
@@ -29,3 +33,27 @@ var (
 	// ErrPersistence is the stable application-level persistence failure.
 	ErrPersistence = errors.New("monitor persistence failed")
 )
+
+// SanitizedErrorLabel reduces an error to a log-safe category label: stable
+// sentinel names or concrete error types only, never messages. Messages can
+// embed connection details or stored values, so they must stay out of logs.
+func SanitizedErrorLabel(err error) string {
+	if err == nil {
+		return "none"
+	}
+	if errors.Is(err, ErrPersistence) {
+		return "persistence"
+	}
+	var parts []string
+	for current := err; current != nil && len(parts) < 3; current = errors.Unwrap(current) {
+		label := fmt.Sprintf("%T", current)
+		if label == "*fmt.wrapError" {
+			continue
+		}
+		parts = append(parts, label)
+	}
+	if len(parts) == 0 {
+		return "error"
+	}
+	return strings.Join(parts, ":")
+}

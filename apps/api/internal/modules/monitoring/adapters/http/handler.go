@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"mime"
 	"net/http"
 	"path"
@@ -61,6 +62,25 @@ type Handler struct {
 	history         getMonitorHistory
 	targetEdit      editMonitorTarget
 	incidents       getMonitorIncidents
+	logger          *slog.Logger
+}
+
+// SetLogger attaches the structured logger used for sanitized 5xx causes.
+// A nil logger disables handler-cause logging (tests construct handlers
+// without one). Response bodies never include the logged cause.
+func (handler *Handler) SetLogger(logger *slog.Logger) {
+	handler.logger = logger
+}
+
+func (handler *Handler) logServerError(event string, err error) {
+	if handler.logger == nil {
+		return
+	}
+	handler.logger.Error(
+		"request failed",
+		"event", event,
+		"error_label", application.SanitizedErrorLabel(err),
+	)
 }
 
 // NewHandler constructs the isolated public Monitoring HTTP adapter.
@@ -279,6 +299,7 @@ func (handler *Handler) serveCollection(writer http.ResponseWriter, request *htt
 			writeProblem(writer, http.StatusUnprocessableEntity, "The request content violates the monitor contract.")
 			return
 		}
+		handler.logServerError("http_internal_error", err)
 		writeProblem(writer, http.StatusInternalServerError, "The server could not complete the request.")
 		return
 	}
@@ -304,6 +325,7 @@ func (handler *Handler) serveResource(writer http.ResponseWriter, request *http.
 		case errors.Is(err, application.ErrMonitorNotFound):
 			writeProblem(writer, http.StatusNotFound, "The monitor was not found.")
 		default:
+			handler.logServerError("http_internal_error", err)
 			writeProblem(writer, http.StatusInternalServerError, "The server could not complete the request.")
 		}
 		return
@@ -337,6 +359,7 @@ func (handler *Handler) serveLatestResult(
 		case errors.Is(err, application.ErrMonitorNotFound):
 			writeProblem(writer, http.StatusNotFound, "The monitor was not found.")
 		default:
+			handler.logServerError("http_internal_error", err)
 			writeProblem(writer, http.StatusInternalServerError, "The server could not complete the request.")
 		}
 		return

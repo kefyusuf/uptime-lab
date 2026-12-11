@@ -27,7 +27,9 @@ func TestInventoryIndexMigration(t *testing.T) {
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := checker.Check(ctx); err != nil {
+	// Fresh checker per verdict: Check caches verdicts briefly for probe-rate
+	// callers, so a reused instance would serve the pre-migration verdict.
+	if err := mustCompatibilityChecker(t, db).Check(ctx); err != nil {
 		t.Fatal(err)
 	}
 	var definition string
@@ -52,13 +54,13 @@ func TestInventoryIndexMigration(t *testing.T) {
 	if err := db.QueryRowContext(ctx, `SELECT to_regclass('monitoring.monitors_inventory_order_idx') IS NOT NULL`).Scan(&exists); err != nil || exists {
 		t.Fatal(exists, err)
 	}
-	if err := checker.Check(ctx); !errors.Is(err, ErrSchemaIncompatible) {
+	if err := mustCompatibilityChecker(t, db).Check(ctx); !errors.Is(err, ErrSchemaIncompatible) {
 		t.Fatal(err)
 	}
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := checker.Check(ctx); err != nil {
+	if err := mustCompatibilityChecker(t, db).Check(ctx); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -54,10 +54,11 @@ func TestProductionMonitoringCompositionAgainstPostgreSQL(t *testing.T) {
 		t.Fatalf("pool.Ping() error = %v", err)
 	}
 
-	product, readiness, sqlDB, err := composeMonitoring(pool)
+	publicHandler, internalHandler, readiness, sqlDB, err := composeMonitoring(pool, nil)
 	if err != nil {
 		t.Fatalf("composeMonitoring() error = %v", err)
 	}
+	product := testProductRouter(publicHandler, internalHandler)
 	sqlClosed := false
 	defer func() {
 		if !sqlClosed {
@@ -694,7 +695,25 @@ func TestProductionMonitoringCompositionAgainstPostgreSQL(t *testing.T) {
 		t.Fatalf("insert incompatible migration metadata: %v", err)
 	}
 	assertStatus(t, client, http.MethodGet, baseURL+"/livez", "", http.StatusOK)
-	assertStatus(t, client, http.MethodGet, baseURL+"/readyz", "", http.StatusServiceUnavailable)
+	// Successful readiness verdicts are cached briefly (see
+	// migrations.CompatibilityChecker); poll until the incompatible verdict
+	// is observed instead of asserting a single stale response.
+	pollDeadline := time.Now().Add(8 * time.Second)
+	for {
+		response, err := client.Get(baseURL + "/readyz")
+		if err != nil {
+			t.Fatalf("GET /readyz while polling: %v", err)
+		}
+		status := response.StatusCode
+		response.Body.Close()
+		if status == http.StatusServiceUnavailable {
+			break
+		}
+		if time.Now().After(pollDeadline) {
+			t.Fatalf("GET /readyz status = %d, want 503 within polling deadline", status)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 	if _, err := pool.Exec(
 		ctx,
 		"DELETE FROM public.goose_db_version WHERE version_id = 999",
@@ -725,10 +744,11 @@ func TestCompositionServesConfirmedAvailability(t *testing.T) {
 		t.Fatalf("pool.Ping() error = %v", err)
 	}
 
-	product, readiness, sqlDB, err := composeMonitoring(pool)
+	publicHandler, internalHandler, readiness, sqlDB, err := composeMonitoring(pool, nil)
 	if err != nil {
 		t.Fatalf("composeMonitoring() error = %v", err)
 	}
+	product := testProductRouter(publicHandler, internalHandler)
 	defer sqlDB.Close()
 
 	provider, err := migrations.NewProvider(sqlDB)
@@ -993,10 +1013,11 @@ func TestCompositionServesIncidents(t *testing.T) {
 		t.Fatalf("pool.Ping() error = %v", err)
 	}
 
-	product, readiness, sqlDB, err := composeMonitoring(pool)
+	publicHandler, internalHandler, readiness, sqlDB, err := composeMonitoring(pool, nil)
 	if err != nil {
 		t.Fatalf("composeMonitoring() error = %v", err)
 	}
+	product := testProductRouter(publicHandler, internalHandler)
 	defer sqlDB.Close()
 
 	provider, err := migrations.NewProvider(sqlDB)

@@ -87,7 +87,7 @@ No application host ports are published.
 
 This statement applies to canonical Compose. The explicit `compose.web-local.yaml` override publishes only Web on `127.0.0.1:${UPTIME_LAB_WEB_PORT:-4173}`. API, Checker and PostgreSQL remain private. Web starts independently; its `/healthz` verifies build assets, not Go readiness.
 
-API may be live but unready until migrations are explicitly applied. The real Checker starts after API readiness and uses `http://api:8080` as its internal control-plane endpoint.
+API may be live but unready until migrations are explicitly applied. The real Checker starts after API readiness and uses `http://api:8081` as its internal control-plane endpoint, on a dedicated authenticated listener separate from the public API port.
 
 ## Current Runtime Diagram
 

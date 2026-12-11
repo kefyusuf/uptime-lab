@@ -51,7 +51,7 @@ func buildEditedMonitor(t *testing.T, rawID, rawTarget string) domain.Monitor {
 func startTargetEditTransportServer(t *testing.T, deletion *transportDeletionUseCase, edit *transportEditUseCase) string {
 	t.Helper()
 	public := monitoringhttp.NewHandlerWithTargetEdit(nil, nil, nil, nil, nil, nil, nil, deletion, nil, edit)
-	server := httpserver.New("", nil, newProductRouter(public, http.NotFoundHandler()))
+	server := httpserver.New("", nil, testProductRouter(public, http.NotFoundHandler()))
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

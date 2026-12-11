@@ -5,10 +5,17 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sync"
+	"time"
 
 	"github.com/pressly/goose/v3"
 	goosedatabase "github.com/pressly/goose/v3/database"
 )
+
+// readinessCacheTTL bounds how long a readiness verdict may be served from
+// cache. Probes arrive every few seconds; the metadata listing is small but
+// need not run on every probe or compete for pool connections at probe rate.
+const readinessCacheTTL = 5 * time.Second
 
 var (
 	// ErrSchemaIncompatible is the stable readiness result for migration-state mismatch or unreadable metadata.
@@ -24,6 +31,11 @@ type CompatibilityChecker struct {
 	db       *sql.DB
 	store    goosedatabase.Store
 	expected map[int64]struct{}
+
+	mu         sync.Mutex
+	cachedErr  error
+	cachedAt   time.Time
+	cacheValid bool
 }
 
 // NewCompatibilityChecker constructs a read-only migration-state checker without querying the database.
@@ -55,13 +67,32 @@ func NewCompatibilityChecker(db *sql.DB) (*CompatibilityChecker, error) {
 }
 
 // Check reports whether the existing database migration metadata exactly matches the embedded repository migrations.
+// Successful verdicts are cached for readinessCacheTTL so probe-rate checks
+// do not list migration metadata on every call. Failures are never cached:
+// schema incompatibility is the state an external migrator fixes, and the
+// next probe after `up` must observe it immediately.
 func (checker *CompatibilityChecker) Check(ctx context.Context) error {
-	rows, err := checker.store.ListMigrations(ctx, checker.db)
-	if err != nil {
-		return ErrSchemaIncompatible
+	checker.mu.Lock()
+	defer checker.mu.Unlock()
+
+	if checker.cacheValid && time.Since(checker.cachedAt) < readinessCacheTTL {
+		return checker.cachedErr
 	}
 
-	return validateAppliedMigrations(checker.expected, rows)
+	rows, err := checker.store.ListMigrations(ctx, checker.db)
+	result := ErrSchemaIncompatible
+	if err == nil {
+		result = validateAppliedMigrations(checker.expected, rows)
+	}
+
+	if result == nil {
+		checker.cachedErr = result
+		checker.cachedAt = time.Now()
+		checker.cacheValid = true
+	} else {
+		checker.cacheValid = false
+	}
+	return result
 }
 
 func expectedPositiveVersions(sources []*goose.Source) (map[int64]struct{}, error) {

@@ -66,8 +66,11 @@ Web asset server starts independently
 The Checker uses the real repository image and:
 
 ~~~text
-UPTIME_LAB_CONTROL_PLANE_URL=http://api:8080
+UPTIME_LAB_CONTROL_PLANE_URL=http://api:8081
+UPTIME_LAB_INTERNAL_AUTH_TOKEN=${UPTIME_LAB_INTERNAL_AUTH_TOKEN:-uptime_lab_internal_local}
 ~~~
+
+The API serves the internal Checker routes on the dedicated `:8081` listener (not the public `:8080` listener) and requires the shared bearer token above; override `UPTIME_LAB_INTERNAL_AUTH_TOKEN` on the host to use a different local secret.
 
 Both API and Checker are non-root/read-only-compatible. Checker readiness uses `/run/uptime-lab/ready`.
 

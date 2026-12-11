@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -30,7 +31,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 	config, err := pgx.ParseConfig("")
 	if err != nil {
-		return fail(logger, command, "config")
+		return fail(logger, command, "config", err)
 	}
 
 	db := stdlib.OpenDB(*config)
@@ -38,7 +39,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 	provider, err := migrations.NewProvider(db)
 	if err != nil {
-		return fail(logger, command, "provider")
+		return fail(logger, command, "provider", err)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), migrationTimeout)
@@ -48,13 +49,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "up":
 		results, err := provider.Up(ctx)
 		if err != nil {
-			return fail(logger, command, "execute")
+			return fail(logger, command, "execute", err)
 		}
 		fmt.Fprintf(stdout, "applied %d migration(s)\n", len(results))
 	case "down":
 		result, err := provider.Down(ctx)
 		if err != nil {
-			return fail(logger, command, "execute")
+			return fail(logger, command, "execute", err)
 		}
 		if result == nil {
 			fmt.Fprintln(stdout, "rolled back 0 migration(s)")
@@ -64,7 +65,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "status":
 		status, err := provider.Status(ctx)
 		if err != nil {
-			return fail(logger, command, "execute")
+			return fail(logger, command, "execute", err)
 		}
 		for _, migration := range status {
 			fmt.Fprintf(stdout, "%s\t%05d\t%s\n", migration.State, migration.Source.Version, migration.Source.Path)
@@ -87,7 +88,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "usage: uptime-lab-migrate {up|down|status}")
 }
 
-func fail(logger *slog.Logger, command, stage string) int {
+func fail(logger *slog.Logger, command, stage string, err error) int {
 	logger.Error(
 		"migration command failed",
 		"service", "migrate",
@@ -95,6 +96,24 @@ func fail(logger *slog.Logger, command, stage string) int {
 		"event", "migration_failed",
 		"command", command,
 		"stage", stage,
+		"error_label", sanitizedErrorLabel(err),
 	)
 	return 1
+}
+
+// sanitizedErrorLabel reduces err to concrete error types only; messages can
+// embed connection details, so they stay out of migrate logs.
+func sanitizedErrorLabel(err error) string {
+	if err == nil {
+		return "none"
+	}
+	current := err
+	for depth := 0; depth < 3 && current != nil; depth++ {
+		label := fmt.Sprintf("%T", current)
+		if label != "*fmt.wrapError" {
+			return label
+		}
+		current = errors.Unwrap(current)
+	}
+	return "error"
 }

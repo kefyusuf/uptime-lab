@@ -279,7 +279,7 @@ The API image remains non-root and read-only-compatible and contains both API an
 
 Canonical Compose publishes no application host ports.
 
-The Rust Checker reaches the internal API through `http://api:8080` inside the Compose network.
+The Rust Checker reaches the internal API through `http://api:8081` inside the Compose network. The internal execution routes are served on a dedicated listener (`UPTIME_LAB_INTERNAL_HTTP_ADDR`, default `:8081`), separate from the public listener, and require a bearer token (`UPTIME_LAB_INTERNAL_AUTH_TOKEN`) whenever the internal listener is not loopback-bound.
 
 ## CI
 

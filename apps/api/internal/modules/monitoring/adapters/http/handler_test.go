@@ -1,10 +1,12 @@
 package monitoringhttp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -219,6 +221,30 @@ func TestHandlerPostApplicationErrorMappingIsSanitized(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestHandlerLogsSanitizedCauseOnServerError(t *testing.T) {
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logs, nil))
+	register := &registerMonitorStub{err: errors.New("pgx password=secret host=db target=https://example.com")}
+	handler := NewHandler(register, &getMonitorStub{})
+	handler.SetLogger(logger)
+
+	response := serve(handler, http.MethodPost, "/monitors", "application/json", `{"targetUrl":"https://example.com"}`)
+
+	assertProblem(t, response, http.StatusInternalServerError)
+	if strings.Contains(response.Body.String(), "secret") {
+		t.Fatalf("problem body leaked cause: %s", response.Body.String())
+	}
+	logged := logs.String()
+	if !strings.Contains(logged, "http_internal_error") {
+		t.Fatalf("log missing http_internal_error event: %s", logged)
+	}
+	for _, leak := range []string{"password=secret", "db.internal", "host=db", "example.com/?token"} {
+		if strings.Contains(logged, leak) {
+			t.Fatalf("log leaked %q: %s", leak, logged)
+		}
 	}
 }
 

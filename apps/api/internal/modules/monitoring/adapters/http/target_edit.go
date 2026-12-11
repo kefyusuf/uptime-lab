@@ -139,6 +139,7 @@ func (handler *Handler) serveTargetEdit(writer http.ResponseWriter, request *htt
 		case errors.Is(err, application.ErrMonitorNotFound):
 			writeProblem(writer, 404, "The monitor was not found.")
 		default:
+			handler.logServerError("http_internal_error", err)
 			writeProblem(writer, 500, "The server could not complete the request.")
 		}
 		return

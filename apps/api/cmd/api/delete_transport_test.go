@@ -25,7 +25,7 @@ func (useCase *transportDeletionUseCase) Execute(_ context.Context, _ domain.Mon
 func startDeletionTransportServer(t *testing.T, deletion *transportDeletionUseCase) string {
 	t.Helper()
 	public := monitoringhttp.NewHandlerWithDeletion(nil, nil, nil, nil, nil, nil, nil, deletion)
-	server := httpserver.New("", nil, newProductRouter(public, http.NotFoundHandler()))
+	server := httpserver.New("", nil, testProductRouter(public, http.NotFoundHandler()))
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

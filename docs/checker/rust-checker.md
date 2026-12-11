@@ -119,8 +119,11 @@ Production composition is in `apps/checker/crates/checker`.
 The process reads the internal Go endpoint from:
 
 ~~~text
-UPTIME_LAB_CONTROL_PLANE_URL=http://api:8080
+UPTIME_LAB_CONTROL_PLANE_URL=http://api:8081
+UPTIME_LAB_INTERNAL_AUTH_TOKEN=<shared internal bearer token>
 ~~~
+
+When a token is configured, claim and result requests carry `Authorization: Bearer <token>`; the token is never written to logs.
 
 The Checker health contract uses:
 

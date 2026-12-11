@@ -27,6 +27,44 @@ fn config_requires_only_control_plane_base_url() {
 }
 
 #[test]
+fn config_auth_token_is_validated_and_never_debug_printed() {
+    let token = "0123456789abcdef0123456789abcdef";
+    let config = CheckerConfig::parse(Some("http://api:8081"))
+        .expect("valid control-plane base URL should be accepted")
+        .with_auth_token(Some(token.to_string()))
+        .expect("valid auth token should be accepted");
+
+    let rendered = format!("{config:?}");
+    assert!(
+        !rendered.contains(token),
+        "debug output leaked token: {rendered}"
+    );
+    assert!(
+        rendered.contains("[redacted]"),
+        "debug output should redact token: {rendered}"
+    );
+
+    let header = config
+        .control_plane_auth_token()
+        .expect("token should be configured")
+        .header_value();
+    assert_eq!(header, format!("Bearer {token}"));
+
+    for invalid in [
+        "short".to_string(),
+        "has space in the middle".to_string(),
+        " leading-space-token-0123456789".to_string(),
+    ] {
+        assert!(
+            CheckerConfig::parse(Some("http://api:8081"))
+                .expect("valid URL")
+                .with_auth_token(Some(invalid))
+                .is_err()
+        );
+    }
+}
+
+#[test]
 fn readiness_marker_is_created_only_after_worker_started_event() {
     let marker = temp_marker();
     let sink = LifecycleEventSink::with_ready_path(marker.clone());
