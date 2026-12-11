@@ -29,6 +29,12 @@ const (
 	internalTLSCertEnv     = "UPTIME_LAB_INTERNAL_TLS_CERT_FILE"
 	internalTLSKeyEnv      = "UPTIME_LAB_INTERNAL_TLS_KEY_FILE"
 	internalTLSClientCAEnv = "UPTIME_LAB_INTERNAL_TLS_CLIENT_CA_FILE"
+
+	sessionCookieSecureEnv    = "UPTIME_LAB_SESSION_COOKIE_SECURE"
+	bootstrapAdminUsernameEnv = "UPTIME_LAB_BOOTSTRAP_ADMIN_USERNAME"
+	bootstrapAdminPasswordEnv = "UPTIME_LAB_BOOTSTRAP_ADMIN_PASSWORD"
+	// minBootstrapPasswordLength mirrors the identity password policy.
+	minBootstrapPasswordLength = 12
 )
 
 // Config contains application runtime settings only.
@@ -49,7 +55,14 @@ type Config struct {
 	InternalTLSCertFile     string
 	InternalTLSKeyFile      string
 	InternalTLSClientCAFile string
-	LogLevel                slog.Level
+	// SessionCookieSecure marks the browser session cookie Secure (only
+	// enable behind TLS termination; loopback HTTP development stays false).
+	SessionCookieSecure bool
+	// BootstrapAdminUsername/Password seed the first admin when the user
+	// store is empty. Empty means no bootstrap is configured.
+	BootstrapAdminUsername string
+	BootstrapAdminPassword string
+	LogLevel               slog.Level
 }
 
 // Load reads and validates application runtime settings.
@@ -81,6 +94,17 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
+	sessionCookieSecure, err := parseSessionCookieSecure(envOrDefault(sessionCookieSecureEnv, ""))
+	if err != nil {
+		return Config{}, err
+	}
+
+	bootstrapUsername := strings.TrimSpace(envOrDefault(bootstrapAdminUsernameEnv, ""))
+	bootstrapPassword := envOrDefault(bootstrapAdminPasswordEnv, "")
+	if err := validateBootstrapAdmin(bootstrapUsername, bootstrapPassword); err != nil {
+		return Config{}, err
+	}
+
 	rawLogLevel := envOrDefault("UPTIME_LAB_LOG_LEVEL", defaultLogLevel)
 	logLevel, err := parseLogLevel(rawLogLevel)
 	if err != nil {
@@ -95,6 +119,9 @@ func Load() (Config, error) {
 		InternalTLSCertFile:     tlsCertFile,
 		InternalTLSKeyFile:      tlsKeyFile,
 		InternalTLSClientCAFile: tlsClientCAFile,
+		SessionCookieSecure:     sessionCookieSecure,
+		BootstrapAdminUsername:  bootstrapUsername,
+		BootstrapAdminPassword:  bootstrapPassword,
 		LogLevel:                logLevel,
 	}
 	// Fail at configuration time, not first-listen time, when TLS material
@@ -139,14 +166,37 @@ func (config Config) InternalTLSConfig() (*tls.Config, error) {
 // String renders only non-secret application settings.
 func (config Config) String() string {
 	return fmt.Sprintf(
-		"http_addr=%s internal_http_addr=%s log_level=%s public_auth=%t internal_tls=%t internal_mtls=%t",
+		"http_addr=%s internal_http_addr=%s log_level=%s public_auth=%t internal_tls=%t internal_mtls=%t session_cookie_secure=%t bootstrap_admin=%t",
 		config.HTTPAddr,
 		config.InternalHTTPAddr,
 		config.LogLevel,
 		config.PublicAuthToken != "",
 		config.InternalTLSCertFile != "",
 		config.InternalTLSClientCAFile != "",
+		config.SessionCookieSecure,
+		config.BootstrapAdminUsername != "",
 	)
+}
+
+func parseSessionCookieSecure(value string) (bool, error) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "", "false", "0":
+		return false, nil
+	case "true", "1":
+		return true, nil
+	default:
+		return false, fmt.Errorf("invalid %s", sessionCookieSecureEnv)
+	}
+}
+
+func validateBootstrapAdmin(username, password string) error {
+	if (username == "") != (password == "") {
+		return fmt.Errorf("%s and %s must be configured together", bootstrapAdminUsernameEnv, bootstrapAdminPasswordEnv)
+	}
+	if password != "" && (len(password) < minBootstrapPasswordLength || len(password) > 128) {
+		return fmt.Errorf("%s must be between %d and 128 characters", bootstrapAdminPasswordEnv, minBootstrapPasswordLength)
+	}
+	return nil
 }
 
 func validateInternalAuthToken(addr, token string) error {

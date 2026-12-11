@@ -45,6 +45,18 @@ export function gatewayRequestId(req: IncomingMessage): string {
   requestIds.set(req, id);
   return id;
 }
+// Only the operator session cookie is ever forwarded upstream (never any
+// other browser cookie), and login's Set-Cookie is the single response
+// cookie passed back downstream.
+function sessionCookieHeader(req: IncomingMessage): string | undefined {
+  const raw = req.headers.cookie;
+  if (!raw) return undefined;
+  for (const part of raw.split(';')) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith('uptime_lab_session=')) return trimmed;
+  }
+  return undefined;
+}
 // One shared upstream agent for the process lifetime: per-request agents
 // threw away connection reuse (and their cleanup destroyed the socket being
 // returned to the pool). Idle sockets expire after the agent timeout.
@@ -73,6 +85,7 @@ export function forwardApi(
     headers: {
       Accept: 'application/json',
       'X-Request-Id': gatewayRequestId(req),
+      ...(sessionCookieHeader(req) ? { Cookie: sessionCookieHeader(req) } : {}),
       ...(config.publicApiToken
         ? { Authorization: 'Bearer ' + config.publicApiToken }
         : {}),
@@ -146,6 +159,11 @@ export function forwardApi(
       };
       if (source.headers['content-type'])
         headers['Content-Type'] = source.headers['content-type'];
+      const setCookie = source.headers['set-cookie'];
+      const sessionSetCookie = (
+        Array.isArray(setCookie) ? setCookie : setCookie ? [setCookie] : []
+      ).find((value) => value.startsWith('uptime_lab_session='));
+      if (sessionSetCookie) headers['Set-Cookie'] = sessionSetCookie;
       if (source.headers.allow) headers.Allow = source.headers.allow;
       if (location) headers.Location = '/api' + location;
       res.writeHead(status, headers);

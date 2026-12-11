@@ -48,6 +48,29 @@ function canonicalPublicFixtures() {
       apiVersion: '0.1.0',
       schemaCompatibility: 'compatible',
     },
+    'auth-session-user.json': {
+      id: '018f22d3-1d6a-7cc0-a37b-46fc3fafdcb2',
+      username: 'operator1',
+      role: 'operator',
+    },
+    'admin-user.json': {
+      id: '018f22d3-1d6a-7cc0-a37b-46fc3fafdcb2',
+      username: 'operator1',
+      role: 'operator',
+      disabled: false,
+      createdAt: '2026-11-01T12:00:00.123456Z',
+    },
+    'admin-user-list.json': {
+      items: [
+        {
+          id: '018f22d3-1d6a-7cc0-a37b-46fc3fafdcb2',
+          username: 'operator1',
+          role: 'operator',
+          disabled: false,
+          createdAt: '2026-11-01T12:00:00.123456Z',
+        },
+      ],
+    },
     'system-status-not-ready.json': {
       status: 'not_ready',
       apiVersion: '0.1.0',
@@ -163,6 +186,7 @@ function validDocument({ withIncidents = true } = {}) {
               },
             },
             '400': problemResponse(),
+            '403': problemResponse(),
             '413': problemResponse(),
             '415': problemResponse(),
             '422': problemResponse(),
@@ -366,6 +390,14 @@ function validDocument({ withIncidents = true } = {}) {
   }
   document.paths['/incidents'] = { get: openIncidentsOperation() };
   document.paths['/system/status'] = { get: systemStatusOperation() };
+  document.paths['/auth/login'] = { post: loginOperation() };
+  document.paths['/auth/logout'] = { post: logoutOperation() };
+  document.paths['/auth/me'] = { get: meOperation() };
+  document.paths['/admin/users'] = { get: listUsersOperation(), post: createUserOperation() };
+  document.paths['/admin/users/{userId}/role'] = { patch: setUserRoleOperation() };
+  document.paths['/admin/users/{userId}/disabled'] = { patch: setUserDisabledOperation() };
+  document.paths['/admin/users/{userId}'] = { delete: deleteUserOperation() };
+  Object.assign(document.components.schemas, identitySchemas());
   document.components.schemas.SystemStatus = {
     type: 'object',
     additionalProperties: false,
@@ -379,10 +411,11 @@ function validDocument({ withIncidents = true } = {}) {
   Object.assign(document.components.schemas, openIncidentSchemas());
   document.components.securitySchemes = {
     bearerAuth: { type: 'http', scheme: 'bearer' },
+    cookieAuth: { type: 'apiKey', in: 'cookie', name: 'uptime_lab_session' },
   };
   for (const pathItem of Object.values(document.paths)) {
     for (const operation of Object.values(pathItem)) {
-      operation.security = [{ bearerAuth: [] }];
+      operation.security = [{ cookieAuth: [] }, { bearerAuth: [] }];
       operation.responses['401'] = {
         ...problemResponse(),
         headers: {
@@ -392,7 +425,315 @@ function validDocument({ withIncidents = true } = {}) {
       };
     }
   }
+  document.paths['/auth/login'].post.security = [];
   return document;
+}
+
+function identityResponses(entries) {
+  const responses = {};
+  for (const [code, value] of Object.entries(entries)) responses[code] = value;
+  for (const response of Object.values(responses)) {
+    response.headers = {
+      ...response.headers,
+      'Cache-Control': { schema: { type: 'string', const: 'no-store' } },
+    };
+  }
+  return responses;
+}
+
+function identityProblem(statuses) {
+  const out = {};
+  for (const code of statuses) out[code] = problemResponse();
+  return out;
+}
+
+function loginOperation() {
+  const responses = identityResponses({
+    '200': {
+      description: 'Authenticated.',
+      content: {
+        'application/json': {
+          schema: { $ref: '#/components/schemas/SessionUser' },
+        },
+      },
+    },
+    ...identityProblem(['400', '401', '500']),
+    '429': {
+      ...problemResponse(),
+      headers: { 'Retry-After': { schema: { type: 'integer' } } },
+    },
+    '405': {
+      ...problemResponse(),
+      headers: { Allow: { schema: { type: 'string', const: 'POST' } } },
+    },
+  });
+  return {
+    operationId: 'login',
+    'x-max-request-body-bytes': 4096,
+    requestBody: {
+      required: true,
+      content: {
+        'application/json': {
+          schema: { $ref: '#/components/schemas/LoginRequest' },
+        },
+      },
+    },
+    responses,
+  };
+}
+
+function logoutOperation() {
+  return {
+    operationId: 'logout',
+    responses: identityResponses({
+      '204': { description: 'Logged out.' },
+      ...identityProblem(['401', '500']),
+      '405': {
+        ...problemResponse(),
+        headers: { Allow: { schema: { type: 'string', const: 'POST' } } },
+      },
+    }),
+  };
+}
+
+function meOperation() {
+  return {
+    operationId: 'getCurrentIdentity',
+    responses: identityResponses({
+      '200': {
+        description: 'Identity.',
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/SessionUser' },
+          },
+        },
+      },
+      ...identityProblem(['401', '500']),
+      '405': {
+        ...problemResponse(),
+        headers: { Allow: { schema: { type: 'string', const: 'GET' } } },
+      },
+    }),
+  };
+}
+
+const userIdParameter = [
+  {
+    name: 'userId',
+    in: 'path',
+    required: true,
+    schema: { type: 'string', format: 'uuid' },
+  },
+];
+
+function listUsersOperation() {
+  return {
+    operationId: 'listUsers',
+    responses: identityResponses({
+      '200': {
+        description: 'Users.',
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/UserListPage' },
+          },
+        },
+      },
+      ...identityProblem(['401', '403', '500']),
+      '405': {
+        ...problemResponse(),
+        headers: {
+          Allow: { schema: { type: 'string', const: 'GET, POST' } },
+        },
+      },
+    }),
+  };
+}
+
+function createUserOperation() {
+  return {
+    operationId: 'createUser',
+    'x-max-request-body-bytes': 4096,
+    requestBody: {
+      required: true,
+      content: {
+        'application/json': {
+          schema: { $ref: '#/components/schemas/CreateUserRequest' },
+        },
+      },
+    },
+    responses: identityResponses({
+      '201': {
+        description: 'Created.',
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/UserAdminView' },
+          },
+        },
+      },
+      ...identityProblem(['400', '401', '403', '409', '500']),
+      '405': {
+        ...problemResponse(),
+        headers: {
+          Allow: { schema: { type: 'string', const: 'GET, POST' } },
+        },
+      },
+    }),
+  };
+}
+
+function setUserRoleOperation() {
+  return {
+    operationId: 'setUserRole',
+    'x-max-request-body-bytes': 4096,
+    parameters: userIdParameter,
+    requestBody: {
+      required: true,
+      content: {
+        'application/json': {
+          schema: { $ref: '#/components/schemas/SetUserRoleRequest' },
+        },
+      },
+    },
+    responses: identityResponses({
+      '200': {
+        description: 'Updated.',
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/UserAdminView' },
+          },
+        },
+      },
+      ...identityProblem(['400', '401', '403', '404', '409', '500']),
+      '405': {
+        ...problemResponse(),
+        headers: { Allow: { schema: { type: 'string', const: 'PATCH' } } },
+      },
+    }),
+  };
+}
+
+function setUserDisabledOperation() {
+  return {
+    operationId: 'setUserDisabled',
+    'x-max-request-body-bytes': 4096,
+    parameters: userIdParameter,
+    requestBody: {
+      required: true,
+      content: {
+        'application/json': {
+          schema: {
+            $ref: '#/components/schemas/SetUserDisabledRequest',
+          },
+        },
+      },
+    },
+    responses: identityResponses({
+      '200': {
+        description: 'Updated.',
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/UserAdminView' },
+          },
+        },
+      },
+      ...identityProblem(['400', '401', '403', '404', '409', '500']),
+      '405': {
+        ...problemResponse(),
+        headers: { Allow: { schema: { type: 'string', const: 'PATCH' } } },
+      },
+    }),
+  };
+}
+
+function deleteUserOperation() {
+  return {
+    operationId: 'deleteUser',
+    parameters: userIdParameter,
+    responses: identityResponses({
+      '204': { description: 'Deleted.' },
+      ...identityProblem(['400', '401', '403', '404', '409', '500']),
+      '405': {
+        ...problemResponse(),
+        headers: {
+          Allow: { schema: { type: 'string', const: 'DELETE' } },
+        },
+      },
+    }),
+  };
+}
+
+function identitySchemas() {
+  const role = {
+    type: 'string',
+    enum: ['admin', 'operator', 'viewer'],
+  };
+  return {
+    LoginRequest: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['username', 'password'],
+      properties: {
+        username: { type: 'string' },
+        password: { type: 'string', format: 'password' },
+      },
+    },
+    SessionUser: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['id', 'username', 'role'],
+      properties: {
+        id: { type: 'string', format: 'uuid' },
+        username: { type: 'string' },
+        role,
+      },
+    },
+    CreateUserRequest: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['username', 'password', 'role'],
+      properties: {
+        username: { type: 'string' },
+        password: { type: 'string', format: 'password' },
+        role,
+      },
+    },
+    SetUserRoleRequest: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['role'],
+      properties: { role },
+    },
+    SetUserDisabledRequest: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['disabled'],
+      properties: { disabled: { type: 'boolean' } },
+    },
+    UserAdminView: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['id', 'username', 'role', 'disabled', 'createdAt'],
+      properties: {
+        id: { type: 'string', format: 'uuid' },
+        username: { type: 'string' },
+        role,
+        disabled: { type: 'boolean' },
+        createdAt: { type: 'string', format: 'date-time' },
+      },
+    },
+    UserListPage: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['items'],
+      properties: {
+        items: {
+          type: 'array',
+          maxItems: 10000,
+          items: { $ref: '#/components/schemas/UserAdminView' },
+        },
+      },
+    },
+  };
 }
 
 function systemStatusOperation() {
@@ -725,6 +1066,7 @@ function targetEditOperation() {
       },
     },
     '400': problemResponse(),
+    '403': problemResponse(),
     '404': problemResponse(),
     '413': problemResponse(),
     '415': problemResponse(),
@@ -768,6 +1110,7 @@ function deletionOperation() {
   const responses = {
     '204': { description: 'Deleted.' },
     '400': problemResponse(),
+    '403': problemResponse(),
     '404': problemResponse(),
     '405': { ...problemResponse(), headers: { Allow: { schema: { type: 'string', const: 'GET, PATCH, DELETE' } } } },
     '500': problemResponse(),
@@ -786,7 +1129,7 @@ function schedulingPath() {
   const schema = { $ref: '#/components/schemas/MonitorScheduling' };
   const operation = (method) => {
     const responses = { '200': { description: 'Scheduling.', content: { 'application/json': { schema } } }, '400': problemResponse(), '404': problemResponse(), '500': problemResponse(), '405': { ...problemResponse(), headers: { Allow: { schema: { type: 'string', const: 'GET, PUT' } } } } };
-    if (method === 'put') Object.assign(responses, { '413': problemResponse(), '415': problemResponse() });
+    if (method === 'put') Object.assign(responses, { '403': problemResponse(), '413': problemResponse(), '415': problemResponse() });
     for (const response of Object.values(responses)) response.headers = { ...response.headers, 'Cache-Control': { schema: { type: 'string', const: 'no-store' } } };
     return { operationId: method === 'get' ? 'getMonitorScheduling' : 'setMonitorScheduling', parameters: [{ name: 'monitorId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], responses, ...(method === 'put' ? { 'x-max-request-body-bytes': 1024, requestBody: { required: true, content: { 'application/json': { schema } } } } : {}) };
   };
@@ -1097,8 +1440,8 @@ expectReject('POST latest-result fails', (d) => {
 }, '/monitors/{monitorId}/latest-result operations');
 expectReject('empty inventory GET operation fails', (d) => { d.paths['/monitors'].get = {}; }, 'inventory operationId must be listMonitors');
 expectReject('PUT lifecycle mutation fails', (d) => { d.paths['/monitors/{monitorId}'].put = {}; }, '/monitors/{monitorId} operations');
-expectReject('empty PATCH operation fails', (d) => { d.paths['/monitors/{monitorId}'].patch = {}; }, 'target edit security must require bearerAuth');
-expectReject('empty DELETE operation fails', (d) => { d.paths['/monitors/{monitorId}'].delete = {}; }, 'deletion security must require bearerAuth');
+expectReject('empty PATCH operation fails', (d) => { d.paths['/monitors/{monitorId}'].patch = {}; }, 'target edit security must require cookieAuth or bearerAuth');
+expectReject('empty DELETE operation fails', (d) => { d.paths['/monitors/{monitorId}'].delete = {}; }, 'deletion security must require cookieAuth or bearerAuth');
 expectReject('missing POST fails', (d) => { delete d.paths['/monitors'].post; }, '/monitors operations');
 expectReject('missing GET by ID fails', (d) => { delete d.paths['/monitors/{monitorId}'].get; }, '/monitors/{monitorId} operations');
 expectReject('wrong register operationId fails', (d) => { d.paths['/monitors'].post.operationId = 'createMonitor'; }, 'operationId must be registerMonitor');
@@ -1150,8 +1493,8 @@ expectReject('Monitor additionalProperties relaxation fails', (d) => { d.compone
 expectReject('extra Monitor field fails', (d) => { d.components.schemas.Monitor.properties.enabled = { type: 'boolean' }; }, 'Monitor.properties keys');
 expectReject('missing required Monitor field fails', (d) => { d.components.schemas.Monitor.required = ['id', 'targetUrl']; }, 'Monitor.required');
 expectReject('root security fails', (d) => { d.security = []; }, 'root security must be absent');
-expectReject('operation security fails', (d) => { d.paths['/monitors'].post.security = []; }, 'POST /monitors security must require bearerAuth');
-expectReject('securitySchemes fails', (d) => { d.components.securitySchemes = {}; }, 'components.securitySchemes keys must be exactly [bearerAuth]');
+expectReject('operation security fails', (d) => { d.paths['/monitors'].post.security = []; }, 'POST /monitors security must require cookieAuth or bearerAuth');
+expectReject('securitySchemes fails', (d) => { d.components.securitySchemes = {}; }, 'components.securitySchemes keys must be exactly [bearerAuth, cookieAuth]');
 expectReject('root servers fails', (d) => { d.servers = [{ url: 'https://example.test' }]; }, 'root servers must be absent');
 expectReject('operation servers fails', (d) => { d.paths['/monitors'].post.servers = [{ url: 'https://example.test' }]; }, 'POST /monitors must not define servers');
 expectReject('extra component schema fails', (d) => { d.components.schemas.Future = { type: 'object' }; }, 'components.schemas keys');

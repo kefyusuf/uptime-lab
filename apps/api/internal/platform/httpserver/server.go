@@ -3,7 +3,6 @@ package httpserver
 import (
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
 	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
@@ -16,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	identitydomain "github.com/kefyusuf/uptime-lab/apps/api/internal/modules/identity/domain"
 )
 
 const (
@@ -33,18 +34,24 @@ type ReadinessChecker interface {
 	Check(context.Context) error
 }
 
+// Authenticator resolves a request to an authenticated identity. Returning
+// ok=false rejects the request with a generic 401. Resolved identities with
+// the viewer role are read-only: mutating methods are rejected with 403 by
+// the platform middleware before dispatch.
+type Authenticator func(*http.Request) (identitydomain.Identity, bool)
+
 // Options carries optional platform middlewareconfiguration. A nil Logger
 // disables access logging and panic-cause logging; a nil Metrics disables
 // /metrics and RED recording; a nil RateLimit disables rate limiting.
-// A non-empty BearerToken requires a constant-time-matched bearer credential
-// on every route except the liveness/readiness probes; a non-nil TLSConfig
-// makes Serve wrap its listener in TLS.
+// A non-nil Authenticator requires an authenticated identity on every route
+// except the liveness/readiness probes; a non-nil TLSConfig makes Serve
+// wrap its listener in TLS.
 type Options struct {
-	Logger      *slog.Logger
-	Metrics     *Metrics
-	RateLimit   *RateLimiter
-	BearerToken string
-	TLSConfig   *tls.Config
+	Logger        *slog.Logger
+	Metrics       *Metrics
+	RateLimit     *RateLimiter
+	Authenticator Authenticator
+	TLSConfig     *tls.Config
 }
 
 // RateLimiter is a per-client token bucket for mutating requests.
@@ -106,7 +113,7 @@ type Server struct {
 	logger           *slog.Logger
 	metrics          *Metrics
 	rateLimit        *RateLimiter
-	bearerExpected   []byte
+	authenticator    Authenticator
 }
 
 // New constructs the HTTP server with platform operational routes taking precedence over product traffic.
@@ -125,9 +132,7 @@ func NewWithOptions(addr string, readiness ReadinessChecker, product http.Handle
 		logger:           options.Logger,
 		metrics:          options.Metrics,
 		rateLimit:        options.RateLimit,
-	}
-	if options.BearerToken != "" {
-		server.bearerExpected = []byte("Bearer " + options.BearerToken)
+		authenticator:    options.Authenticator,
 	}
 
 	if product == nil {
@@ -210,15 +215,22 @@ func (server *Server) wrap(next http.Handler) http.Handler {
 		recorder := &statusRecorder{ResponseWriter: writer, status: http.StatusOK}
 		started := time.Now()
 
-		if server.bearerExpected != nil && !authExemptPath(request.URL.Path) {
-			presented := []byte(request.Header.Get("Authorization"))
-			if subtle.ConstantTimeCompare(presented, server.bearerExpected) != 1 {
+		if server.authenticator != nil && !authExemptPath(request.URL.Path) {
+			identity, ok := server.authenticator(request)
+			if !ok {
 				writer.Header().Set("WWW-Authenticate", "Bearer")
 				writePlatformProblem(writer, http.StatusUnauthorized, "The credentials are invalid.")
 				recorder.status = http.StatusUnauthorized
 				server.record(request, route, requestID, recorder.status, time.Since(started))
 				return
 			}
+			if identity.Role == identitydomain.RoleViewer && isMutatingMethod(request.Method) {
+				writePlatformProblem(writer, http.StatusForbidden, "The viewer role is read-only.")
+				recorder.status = http.StatusForbidden
+				server.record(request, route, requestID, recorder.status, time.Since(started))
+				return
+			}
+			request = request.WithContext(identitydomain.WithIdentity(request.Context(), identity))
 		}
 
 		if server.rateLimit != nil && isMutatingMethod(request.Method) && !server.rateLimit.allow(clientKey(request)) {
@@ -270,11 +282,12 @@ func (server *Server) record(request *http.Request, route, requestID string, sta
 	}
 }
 
-// authExemptPath reports the operational probes that must stay reachable
-// without credentials (container healthchecks). /metrics is deliberately
-// not exempt: scrapers present the same bearer credential as API clients.
+// authExemptPath reports the routes that must stay reachable without
+// credentials: the operational probes (container healthchecks) and the
+// login endpoint itself. /metrics is deliberately not exempt: scrapers
+// present the same credential as API clients.
 func authExemptPath(path string) bool {
-	return path == "/livez" || path == "/readyz"
+	return path == "/livez" || path == "/readyz" || path == "/auth/login"
 }
 
 func isMutatingMethod(method string) bool {

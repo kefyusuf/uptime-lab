@@ -30,6 +30,30 @@ export function matchApiRoute(
   if (rawTarget !== '/api' && !rawTarget.startsWith('/api/'))
     return { kind: 'not_api' };
   if (rawTarget.endsWith('/')) return { kind: 'reject', status: 400 };
+  if (rawPath === '/api/auth/login' || rawPath === '/api/auth/logout') {
+    if (method !== 'POST')
+      return { kind: 'reject', status: 405, allow: 'POST' };
+    return { kind: 'forward', path: rawTarget.slice(4), method };
+  }
+  if (rawPath === '/api/auth/me') {
+    if (method !== 'GET') return { kind: 'reject', status: 405, allow: 'GET' };
+    return { kind: 'forward', path: rawTarget.slice(4), method };
+  }
+  if (rawPath === '/api/admin/users') {
+    if (method !== 'GET' && method !== 'POST')
+      return { kind: 'reject', status: 405, allow: 'GET, POST' };
+    return { kind: 'forward', path: rawTarget.slice(4), method };
+  }
+  if (/^\/api\/admin\/users\/[A-Za-z0-9-]+\/(?:role|disabled)$/.test(rawPath)) {
+    if (method !== 'PATCH')
+      return { kind: 'reject', status: 405, allow: 'PATCH' };
+    return { kind: 'forward', path: rawTarget.slice(4), method };
+  }
+  if (/^\/api\/admin\/users\/[A-Za-z0-9-]+$/.test(rawPath)) {
+    if (method !== 'DELETE')
+      return { kind: 'reject', status: 405, allow: 'DELETE' };
+    return { kind: 'forward', path: rawTarget.slice(4), method };
+  }
   if (rawPath === '/api/system/status') {
     if (method !== 'GET') return { kind: 'reject', status: 405, allow: 'GET' };
     return { kind: 'forward', path: rawTarget.slice(4), method };
