@@ -14,7 +14,7 @@ This is the C4 Level 2 view for the current runtime.
 
 ### Web Client — React + TypeScript
 
-The React browser in `apps/web` owns registration, bounded inventory, local detail navigation, reopening by ID, independent assessment/result cards, manual refresh and local pause/resume, delete, history and target-edit controls. Its non-root Node server serves compiled assets and proxies only the ten public operations to fixed `http://api:8080`. It owns no product policy or persistence.
+The React browser in `apps/web` owns registration, bounded inventory, local detail navigation, reopening by ID, independent assessment/result cards, manual refresh and local pause/resume, delete, history and target-edit controls. Its non-root Node server serves compiled assets and proxies only the eleven public operations to fixed `http://api:8080`. It owns no product policy or persistence.
 
 The browser never accesses PostgreSQL directly.
 
@@ -52,6 +52,22 @@ monitoring.monitors
   id
   target_url
   created_at
+  paused
+
+monitoring.incidents
+  id
+  monitor_id
+  opened_at
+  resolved_at
+  opening_reason
+  opened_by_check_id
+  resolved_by_check_id
+
+monitoring.incident_state
+  monitor_id
+  failure_streak
+  success_streak
+  open_incident_id
 
 monitoring.check_runs
   id
@@ -101,9 +117,9 @@ flowchart LR
     DB[(PostgreSQL)]
     Target["External HTTP/HTTPS target"]
 
-    Caller -->|ten public Monitor operations| Go
+    Caller -->|eleven public Monitor operations| Go
     Browser -->|loopback same origin| Web
-    Web -->|ten public operations only| Go
+    Web -->|eleven public operations only| Go
     Checker -->|claim/result internal contract| Go
     Go -->|owned persistence| DB
     Checker -->|validated bounded probe| Target
@@ -146,6 +162,7 @@ PUT  /monitors/{monitorId}/scheduling
 DELETE /monitors/{monitorId}
 GET  /monitors/{monitorId}/history
 PATCH /monitors/{monitorId}
+GET  /monitors/{monitorId}/incidents
 POST /internal/checks/claim
 PUT  /internal/checks/{checkId}/result
 ~~~

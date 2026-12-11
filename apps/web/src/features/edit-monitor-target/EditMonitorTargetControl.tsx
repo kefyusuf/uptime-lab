@@ -39,7 +39,10 @@ export function EditMonitorTargetControl({
         <h2>Edit target</h2>
         <p>
           Editing replaces the probe target on the same Monitor identity;
-          registration time and recorded evidence stay untouched.
+          registration time and recorded evidence stay untouched. Failure and
+          success streaks and any open incident carry over, so results recorded
+          against the previous target remain part of this Monitor&apos;s
+          evidence.
         </p>
         {state.kind === 'saved' && <p role="status">Target updated.</p>}
         <button

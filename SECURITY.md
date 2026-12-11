@@ -2,15 +2,13 @@
 
 ## Project Status
 
-`uptime-lab` is currently in its foundation phase. Experimental and unauthenticated builds are not suitable for arbitrary public-internet exposure.
-
-Security controls described as future requirements are not claims that the controls are already implemented.
+`uptime-lab` is a local-evaluation system (single operator, loopback entry). It is not suitable for arbitrary public-internet exposure: the public API is unauthenticated by design for the local topology, and remote ingress/TLS and public authorization remain release gates. The internal Checker listener is separate and requires a bearer token whenever it is not loopback-bound.
 
 ## Reporting a Vulnerability
 
 Use GitHub's private vulnerability-reporting flow when it is available for this repository. Do not open a public issue containing exploit details, credentials, private target information, or proof-of-concept material that would increase risk.
 
-If private vulnerability reporting is not available, do not publish exploit details before the maintainer has established a private channel for receiving them.
+If private vulnerability reporting is not available, do not publish exploit details before the maintainer has established a private channel for receiving them. Reports are acknowledged on a best-effort basis with a target of acknowledgement within 7 days; please allow time for a fix before any public disclosure.
 
 ## Secrets and Logging
 
@@ -21,7 +19,7 @@ If private vulnerability reporting is not available, do not publish exploit deta
 
 ## Network-Probe Threat Model
 
-The checker will initiate outbound requests to user-provided targets. That capability makes the following first-class security concerns:
+The checker initiates outbound requests to user-provided targets. That capability makes the following first-class security concerns (implemented and tested in the Rust Checker destination policy, transport bounds, and internal bearer-authenticated listener):
 
 - server-side request forgery (SSRF),
 - DNS rebinding,
@@ -34,7 +32,7 @@ The checker will initiate outbound requests to user-provided targets. That capab
 - bounded redirect count,
 - bounded concurrency and resource use.
 
-The checker implementation must introduce and test these controls before any claim of safe public exposure is made.
+These controls are necessary but not sufficient for safe public exposure. Public authentication/authorization, TLS ingress, and operational quotas remain required before any non-loopback deployment claim.
 
 ## Security Fixes
 
