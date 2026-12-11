@@ -345,6 +345,26 @@ it('openIncidentsRouteForwarded', () => {
     status: 400,
   });
 });
+it('systemStatusRouteForwarded', () => {
+  expect(matchApiRoute('/api/system/status', 'GET')).toEqual({
+    kind: 'forward',
+    method: 'GET',
+    path: '/system/status',
+  });
+  expect(matchApiRoute('/api/system/status', 'POST')).toEqual({
+    kind: 'reject',
+    status: 405,
+    allow: 'GET',
+  });
+  expect(matchApiRoute('/api/system/status?x=1', 'GET')).toEqual({
+    kind: 'reject',
+    status: 400,
+  });
+  expect(matchApiRoute('/api/system/status/', 'GET')).toEqual({
+    kind: 'reject',
+    status: 400,
+  });
+});
 it('incidentsQueryValidated', () => {
   const cursor = 'A'.repeat(88);
   for (const bad of [

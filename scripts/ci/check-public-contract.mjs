@@ -192,6 +192,8 @@ function validateLatestResultFixtures(repositoryRoot) {
       'monitor-target-edited.json',
       'open-incidents-empty.json',
       'open-incidents-page.json',
+      'system-status-not-ready.json',
+      'system-status-ready.json',
       'monitor-target-edit-unknown.json',
       'monitor-target-edit-invalid.json',
       'monitor-history-empty.json',
@@ -284,6 +286,7 @@ export function validatePublicContract(document, repositoryRoot = '.') {
       'MonitorIncidentPage',
       'MonitorOpenIncident',
       'MonitorOpenIncidentsPage',
+      'SystemStatus',
       'MonitorInventoryPage',
       'MonitorScheduling',
       'Problem',
@@ -297,7 +300,7 @@ export function validatePublicContract(document, repositoryRoot = '.') {
   const publicPaths = Object.keys(document.paths).filter((key) => key.startsWith('/'));
   assertExactSet(
     publicPaths,
-    ['/monitors', '/monitors/{monitorId}', '/monitors/{monitorId}/latest-result', '/monitors/{monitorId}/availability', '/monitors/{monitorId}/scheduling', '/monitors/{monitorId}/history', '/monitors/{monitorId}/incidents', '/incidents'],
+    ['/monitors', '/monitors/{monitorId}', '/monitors/{monitorId}/latest-result', '/monitors/{monitorId}/availability', '/monitors/{monitorId}/scheduling', '/monitors/{monitorId}/history', '/monitors/{monitorId}/incidents', '/incidents', '/system/status'],
     'public path set',
   );
 
@@ -526,6 +529,7 @@ export function validatePublicContract(document, repositoryRoot = '.') {
   validateHistory(document, repositoryRoot);
   validateIncidents(document, repositoryRoot);
   validateOpenIncidents(document, repositoryRoot);
+  validateSystemStatus(document, repositoryRoot);
 }
 
 function validateTargetEdit(document, repositoryRoot) {
@@ -643,6 +647,37 @@ function validateHistory(document, repositoryRoot) {
       const payload = '2|' + match[1] + '.' + (match[2] || '').padEnd(6, '0') + 'Z|' + last.checkId;
       assert(value.nextCursor === Buffer.from(payload).toString('base64url'), 'history continuation key must equal last included CheckRun');
     }
+  }
+}
+
+function validateSystemStatus(document, repositoryRoot) {
+  const pathItem = document.paths['/system/status'];
+  assert(isObject(pathItem), 'system status path item must be an object');
+  assertExactSet(operationMethods(pathItem), ['get'], '/system/status operations');
+  const operation = pathItem.get;
+  assert(isObject(operation) && operation.operationId === 'getSystemStatus', 'system status operationId must be getSystemStatus');
+  assertOperationSecurity(operation, 'system status');
+  assert(operation['x-max-response-body-bytes'] === 4096, 'system status body budget must be 4096');
+  assert(!own(operation, 'parameters') || (Array.isArray(operation.parameters) && operation.parameters.length === 0), 'system status must not define parameters');
+  assertExactKeys(operation.responses, ['200', '400', '401', '405', '500'], 'system status responses');
+  assertResponseContent(document, operation.responses['200'], 'application/json', 'SystemStatus', 'system status 200');
+  assertProblemResponses(document, operation, ['400', '401', '405', '500'], 'system status');
+  assertStringConst(operation.responses['405'].headers?.Allow?.schema, 'GET', 'system status 405 Allow');
+  for (const [code, response] of Object.entries(operation.responses)) {
+    assertStringConst(response.headers?.['Cache-Control']?.schema, 'no-store', 'system status ' + code + ' Cache-Control');
+  }
+  const status = document.components.schemas.SystemStatus;
+  assertObjectShape(status, ['status', 'apiVersion', 'schemaCompatibility'], ['status', 'apiVersion', 'schemaCompatibility'], 'SystemStatus');
+  assertStringEnum(status.properties.status, ['ready', 'not_ready'], 'SystemStatus.status');
+  assert(status.properties.apiVersion?.pattern === '^[0-9]+\\.[0-9]+\\.[0-9]+$', 'SystemStatus.apiVersion pattern must be exact');
+  assertStringEnum(status.properties.schemaCompatibility, ['compatible', 'incompatible'], 'SystemStatus.schemaCompatibility');
+  for (const name of ['ready', 'not-ready']) {
+    const value = readJSONFixture(repositoryRoot, 'system-status-' + name + '.json');
+    assertExactKeys(value, ['status', 'apiVersion', 'schemaCompatibility'], 'system status fixture');
+    assert(value.status === (name === 'ready' ? 'ready' : 'not_ready'), 'system status fixture status');
+    assert(value.apiVersion === '0.1.0', 'system status fixture apiVersion must be 0.1.0');
+    assert(/^[0-9]+\.[0-9]+\.[0-9]+$/.test(value.apiVersion), 'system status fixture apiVersion shape');
+    assert(value.schemaCompatibility === (name === 'ready' ? 'compatible' : 'incompatible'), 'system status fixture schemaCompatibility');
   }
 }
 

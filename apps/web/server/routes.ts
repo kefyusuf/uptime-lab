@@ -30,6 +30,10 @@ export function matchApiRoute(
   if (rawTarget !== '/api' && !rawTarget.startsWith('/api/'))
     return { kind: 'not_api' };
   if (rawTarget.endsWith('/')) return { kind: 'reject', status: 400 };
+  if (rawPath === '/api/system/status') {
+    if (method !== 'GET') return { kind: 'reject', status: 405, allow: 'GET' };
+    return { kind: 'forward', path: rawTarget.slice(4), method };
+  }
   if (rawPath === '/api/incidents') {
     if (method !== 'GET') return { kind: 'reject', status: 405, allow: 'GET' };
     return { kind: 'forward', path: rawTarget.slice(4), method };

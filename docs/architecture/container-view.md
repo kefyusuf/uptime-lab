@@ -14,7 +14,7 @@ This is the C4 Level 2 view for the current runtime.
 
 ### Web Client — React + TypeScript
 
-The React browser in `apps/web` owns registration, bounded inventory, local detail navigation, reopening by ID, independent assessment/result cards, manual refresh and local pause/resume, delete, history and target-edit controls. Its non-root Node server serves compiled assets and proxies only the twelve public operations to fixed `http://api:8080`. It owns no product policy or persistence.
+The React browser in `apps/web` owns registration, bounded inventory, local detail navigation, reopening by ID, independent assessment/result cards, manual refresh and local pause/resume, delete, history and target-edit controls. Its non-root Node server serves compiled assets and proxies only the thirteen public operations to fixed `http://api:8080`. It owns no product policy or persistence.
 
 The browser never accesses PostgreSQL directly.
 
@@ -117,9 +117,9 @@ flowchart LR
     DB[(PostgreSQL)]
     Target["External HTTP/HTTPS target"]
 
-    Caller -->|twelve public Monitor operations| Go
+    Caller -->|thirteen public Monitor operations| Go
     Browser -->|loopback same origin| Web
-    Web -->|twelve public operations only| Go
+    Web -->|thirteen public operations only| Go
     Checker -->|claim/result internal contract| Go
     Go -->|owned persistence| DB
     Checker -->|validated bounded probe| Target

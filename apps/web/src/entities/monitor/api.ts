@@ -5,6 +5,7 @@ import {
   decodeIncidentPage,
   decodeMonitorHistoryPage,
   decodeOpenIncidentPage,
+  decodeSystemStatus,
 } from './decode';
 import {
   decodeAvailability,
@@ -307,6 +308,8 @@ export function createMonitorClient(fetchImpl: typeof fetch): MonitorClient {
         };
       }
     },
+    getSystemStatus: (signal) =>
+      read('/api/system/status', signal, decodeSystemStatus),
     getMonitor: (id, signal) => read(resource(id), signal, decodeMonitor),
     async editTarget(id, targetUrl, signal) {
       const body: components['schemas']['MonitorTargetEditRequest'] = {

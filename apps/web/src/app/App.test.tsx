@@ -14,6 +14,7 @@ const client: MonitorClient = {
     kind: 'success',
     data: { items: [], nextCursor: null },
   }),
+  getSystemStatus: vi.fn(),
   listOpenIncidents: vi.fn(),
   getIncidents: vi.fn().mockResolvedValue({
     kind: 'success',
@@ -85,4 +86,16 @@ it('marks the Monitors console navigation as current on the list', async () => {
   );
   await userEvent.click(screen.getByRole('link', { name: 'New monitor' }));
   expect(await screen.findByLabelText('Target URL')).toHaveFocus();
+});
+it('marks the System console navigation as current on the system page', async () => {
+  window.history.replaceState(null, '', '/system');
+  render(<App client={client} />);
+  expect(screen.getByRole('link', { name: 'System' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  expect(
+    await screen.findByRole('heading', { name: 'System' }),
+  ).toBeInTheDocument();
+  expect(document.title).toBe('System · uptime-lab');
 });

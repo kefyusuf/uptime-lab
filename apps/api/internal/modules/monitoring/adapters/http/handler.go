@@ -53,6 +53,10 @@ type listOpenIncidents interface {
 	Execute(context.Context, application.IncidentInput) (application.OpenIncidentCandidates, error)
 }
 
+type getSystemStatus interface {
+	Execute(context.Context) (application.SystemStatus, error)
+}
+
 // Handler adapts the public Monitoring HTTP contract to the existing application use cases.
 type Handler struct {
 	register        registerMonitor
@@ -67,6 +71,7 @@ type Handler struct {
 	targetEdit      editMonitorTarget
 	incidents       getMonitorIncidents
 	openIncidents   listOpenIncidents
+	systemStatus    getSystemStatus
 	logger          *slog.Logger
 }
 
@@ -128,6 +133,10 @@ func (handler *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Requ
 	}
 	if handler.openIncidents != nil && path.Clean(request.URL.Path) == openIncidentsPath {
 		handler.serveOpenIncidents(writer, request)
+		return
+	}
+	if handler.systemStatus != nil && path.Clean(request.URL.Path) == systemStatusPath {
+		handler.serveSystemStatus(writer, request)
 		return
 	}
 
@@ -241,6 +250,13 @@ func NewHandlerWithIncidents(register registerMonitor, get getMonitor, latest ge
 func NewHandlerWithOpenIncidents(register registerMonitor, get getMonitor, latest getLatestCheckResult, availability getMonitorAvailability, list listMonitors, schedulingGet getMonitorScheduling, schedulingSet setMonitorScheduling, deletion deleteMonitor, history getMonitorHistory, targetEdit editMonitorTarget, incidents getMonitorIncidents, openIncidents listOpenIncidents) *Handler {
 	handler := NewHandlerWithIncidents(register, get, latest, availability, list, schedulingGet, schedulingSet, deletion, history, targetEdit, incidents)
 	handler.openIncidents = openIncidents
+	return handler
+}
+
+// NewHandlerWithSystemStatus adds the operator-safe deployment status read.
+func NewHandlerWithSystemStatus(register registerMonitor, get getMonitor, latest getLatestCheckResult, availability getMonitorAvailability, list listMonitors, schedulingGet getMonitorScheduling, schedulingSet setMonitorScheduling, deletion deleteMonitor, history getMonitorHistory, targetEdit editMonitorTarget, incidents getMonitorIncidents, openIncidents listOpenIncidents, systemStatus getSystemStatus) *Handler {
+	handler := NewHandlerWithOpenIncidents(register, get, latest, availability, list, schedulingGet, schedulingSet, deletion, history, targetEdit, incidents, openIncidents)
+	handler.systemStatus = systemStatus
 	return handler
 }
 

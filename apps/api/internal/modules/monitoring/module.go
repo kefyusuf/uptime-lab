@@ -19,6 +19,7 @@ type Module struct {
 	EditMonitorTarget      application.EditMonitorTarget
 	GetMonitorIncidents    application.GetMonitorIncidents
 	ListOpenIncidents      application.ListOpenIncidents
+	GetSystemStatus        application.GetSystemStatus
 }
 
 // NewModule composes Monitoring use cases from their inward-facing dependencies.
@@ -83,6 +84,13 @@ func NewModuleWithIncidents(repository ports.MonitorRepository, latest ports.Lat
 func NewModuleWithOpenIncidents(repository ports.MonitorRepository, latest ports.LatestCheckResultRepository, inventory ports.MonitorInventoryRepository, idGenerator application.IDGenerator, clock application.Clock, scheduling ports.MonitorSchedulingRepository, deletion ports.MonitorDeletionRepository, history ports.MonitorHistoryRepository, targetEdit ports.MonitorTargetEditRepository, incidents ports.MonitorIncidentRepository, openIncidents ports.OpenIncidentRepository) Module {
 	module := NewModuleWithIncidents(repository, latest, inventory, idGenerator, clock, scheduling, deletion, history, targetEdit, incidents)
 	module.ListOpenIncidents = application.NewListOpenIncidents(openIncidents)
+	return module
+}
+
+// NewModuleWithSystemStatus adds the operator-safe deployment status read.
+func NewModuleWithSystemStatus(repository ports.MonitorRepository, latest ports.LatestCheckResultRepository, inventory ports.MonitorInventoryRepository, idGenerator application.IDGenerator, clock application.Clock, scheduling ports.MonitorSchedulingRepository, deletion ports.MonitorDeletionRepository, history ports.MonitorHistoryRepository, targetEdit ports.MonitorTargetEditRepository, incidents ports.MonitorIncidentRepository, openIncidents ports.OpenIncidentRepository, readiness ports.SystemReadiness) Module {
+	module := NewModuleWithOpenIncidents(repository, latest, inventory, idGenerator, clock, scheduling, deletion, history, targetEdit, incidents, openIncidents)
+	module.GetSystemStatus = application.NewGetSystemStatus(readiness)
 	return module
 }
 

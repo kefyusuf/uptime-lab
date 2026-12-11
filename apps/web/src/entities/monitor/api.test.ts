@@ -209,6 +209,40 @@ describe('Monitor client', () => {
       expect.anything(),
     );
   });
+  it('reads system status without credentials in the browser', async () => {
+    const status = {
+      status: 'ready',
+      apiVersion: '0.1.0',
+      schemaCompatibility: 'compatible',
+    };
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(Response.json(status));
+    expect(
+      await createMonitorClient(fetcher).getSystemStatus(signal()),
+    ).toEqual({ kind: 'success', data: status });
+    expect(fetcher).toHaveBeenCalledWith(
+      '/api/system/status',
+      expect.objectContaining({
+        method: 'GET',
+        credentials: 'omit',
+        redirect: 'error',
+      }),
+    );
+  });
+  it('rejects malformed system status payloads', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({
+        status: 'ready',
+        apiVersion: '0.1.0',
+        schemaCompatibility: 'compatible',
+        databaseUrl: 'postgres://secret',
+      }),
+    );
+    expect(
+      await createMonitorClient(fetcher).getSystemStatus(signal()),
+    ).toMatchObject({ kind: 'error', error: { kind: 'invalid_response' } });
+  });
   it('rejects malformed open incident pages', async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
       Response.json({

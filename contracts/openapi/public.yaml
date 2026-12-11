@@ -1049,6 +1049,69 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /system/status:
+    get:
+      operationId: getSystemStatus
+      security:
+        - bearerAuth: []
+      summary: Read operator-safe deployment status
+      description: >
+        Operator-safe deployment snapshot: a closed readiness verdict, the
+        public API version, and schema compatibility. A failed compatibility
+        check is reported as data (not_ready/incompatible), never as an HTTP
+        error. No query is accepted. HEAD is unsupported. All matched
+        responses use no-store.
+      x-max-response-body-bytes: 4096
+      responses:
+        '401':
+          description: Missing or invalid public API credentials.
+          headers:
+            WWW-Authenticate:
+              schema: { type: string, const: Bearer }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '200':
+          description: Deployment status snapshot; not_ready is a successful snapshot, not an error.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemStatus'
+        '400':
+          description: Invalid system status request.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: The server could not complete the request.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '405':
+          description: Unsupported method.
+          headers:
+            Allow:
+              schema: { type: string, const: 'GET' }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
 components:
   securitySchemes:
     bearerAuth:
@@ -1482,3 +1545,20 @@ components:
           then:
             properties:
               nextCursor: { const: null }
+    SystemStatus:
+      type: object
+      additionalProperties: false
+      required: [status, apiVersion, schemaCompatibility]
+      properties:
+        status:
+          type: string
+          enum: [ready, not_ready]
+          description: Closed readiness verdict for the deployment.
+        apiVersion:
+          type: string
+          pattern: ^[0-9]+\.[0-9]+\.[0-9]+$
+          description: Public API version, mirroring info.version.
+        schemaCompatibility:
+          type: string
+          enum: [compatible, incompatible]
+          description: Closed schema-compatibility verdict against the persisted database.

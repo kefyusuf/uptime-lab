@@ -8,6 +8,7 @@ const client: MonitorClient = {
     kind: 'success',
     data: { items: [], nextCursor: null },
   }),
+  getSystemStatus: vi.fn(),
   listOpenIncidents: vi.fn(),
   getIncidents: vi.fn().mockResolvedValue({
     kind: 'success',
