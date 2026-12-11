@@ -26,7 +26,7 @@ export function AvailabilityCard({
       aria-labelledby="availability-title"
       aria-busy={state.kind === 'loading'}
     >
-      <h3 id="availability-title">Current availability</h3>
+      <h2 id="availability-title">Current availability</h2>
       {value ? (
         <>
           <p

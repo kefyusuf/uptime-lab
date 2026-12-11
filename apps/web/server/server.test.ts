@@ -184,11 +184,15 @@ it('serves recognized pages and manifest assets with security headers', async ()
     'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'no-referrer',
+    'x-frame-options': 'DENY',
+    'cross-origin-opener-policy': 'same-origin',
   });
+  expect(String(html.headers['permissions-policy'])).toContain('camera=()');
   const policy = String(html.headers['content-security-policy']);
   expect(policy).toContain("script-src 'self'");
   expect(policy).toContain("object-src 'none'");
   expect(policy).toContain("frame-ancestors 'none'");
+  expect(policy).toContain("form-action 'self'");
   expect(policy).not.toContain('unsafe-inline');
   const asset = await call('/assets/main.js');
   expect(asset.status).toBe(200);
@@ -212,8 +216,10 @@ it('allows only process/assets health outside browser Host rule', async () => {
     body: 'ok\n',
   });
   expect((await call('/', 'web:8080')).status).toBe(403);
+  // Assets are preloaded into memory at startup; deleting build output
+  // afterwards does not change readiness (immutable built assets).
   rmSync(join(root, 'assets/main.js'));
-  expect((await call('/healthz', 'web:8080')).status).toBe(503);
+  expect((await call('/healthz', 'web:8080')).status).toBe(200);
 });
 it('rejects oversized headers with no-store', async () => {
   const result = await new Promise<{ status: number; cache: unknown }>(

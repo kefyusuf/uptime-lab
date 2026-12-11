@@ -1,6 +1,6 @@
 import type { LatestResult, LoadState } from './model';
 import { UtcTime } from './UtcTime';
-const labels: Record<LatestResult['resultKind'], string> = {
+export const resultKindLabels: Record<LatestResult['resultKind'], string> = {
   http_response: 'HTTP response',
   dns_error: 'DNS error',
   policy_rejected: 'Destination policy rejected',
@@ -23,10 +23,10 @@ export function LatestResultCard({
       aria-labelledby="latest-title"
       aria-busy={state.kind === 'loading'}
     >
-      <h3 id="latest-title">Latest execution</h3>
+      <h2 id="latest-title">Latest execution</h2>
       {value ? (
         <>
-          <p className="execution-kind">{labels[value.resultKind]}</p>
+          <p className="execution-kind">{resultKindLabels[value.resultKind]}</p>
           <p className="snapshot-note">
             Execution fact; separate from the assessment
           </p>

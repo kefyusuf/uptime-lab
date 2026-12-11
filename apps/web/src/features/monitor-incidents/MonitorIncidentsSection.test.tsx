@@ -44,13 +44,13 @@ it('sectionRendersOpenBadge', async () => {
   );
   expect(screen.getByTestId('incident-open-badge')).toHaveTextContent('Open');
   expect(screen.getByTestId('incident-reason')).toHaveTextContent(
-    'unexpected_http_status',
+    'Unexpected HTTP status',
   );
-  expect(screen.getByLabelText('Opened at')).toHaveAttribute(
+  expect(screen.getByText('Opened at:').closest('time')).toHaveAttribute(
     'datetime',
     openIncident.openedAt,
   );
-  expect(screen.queryByLabelText('Resolved at')).toBeNull();
+  expect(screen.queryByText('Resolved at:')).toBeNull();
   expect(screen.queryByTestId('incident-duration')).toBeNull();
   expect(
     screen.getByRole('button', { name: 'Next incident page' }),
@@ -72,13 +72,13 @@ it('sectionRendersResolvedWindow', async () => {
     expect(screen.getAllByTestId('incident-entry')).toHaveLength(1),
   );
   expect(screen.queryByTestId('incident-open-badge')).toBeNull();
-  expect(screen.getByLabelText('Resolved at')).toHaveAttribute(
+  expect(screen.getByText('Resolved at:').closest('time')).toHaveAttribute(
     'datetime',
     resolvedIncident.resolvedAt,
   );
-  expect(screen.getByTestId('incident-duration')).toHaveTextContent('300');
+  expect(screen.getByTestId('incident-duration')).toHaveTextContent('5m');
   expect(screen.getByTestId('incident-reason')).toHaveTextContent(
-    'probe_failure',
+    'Probe failure',
   );
 });
 it('sectionRefreshRecomputes', async () => {
@@ -101,7 +101,7 @@ it('sectionRefreshRecomputes', async () => {
     screen.getByRole('button', { name: 'Refresh incidents' }),
   );
   await waitFor(() =>
-    expect(screen.getByLabelText('Resolved at')).toBeInTheDocument(),
+    expect(screen.getByText('Resolved at:')).toBeInTheDocument(),
   );
   expect(api.getIncidents).toHaveBeenCalledTimes(2);
 });

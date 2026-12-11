@@ -80,9 +80,10 @@ export function createGateway(config: WebConfig): RequestListener {
     }
     if (
       (route.method === 'POST' || route.method === 'PATCH') &&
-      !/^application\/json(?:\s*;\s*charset=[A-Za-z0-9-]+)?$/i.test(
+      (!/^application\/json(?:\s*;\s*charset=[A-Za-z0-9-]+)?$/i.test(
         req.headers['content-type'] || '',
-      )
+      ) ||
+        req.headers['content-encoding'] !== undefined)
     ) {
       gatewayError(res, 415);
       return;

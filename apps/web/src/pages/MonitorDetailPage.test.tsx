@@ -198,7 +198,7 @@ it('time passing does not reclassify a snapshot or poll', async () => {
   const api = client();
   render(<MonitorDetailPage id={id} client={api} onDeleted={() => {}} />);
   await screen.findByTestId('availability-status');
-  const time = screen.getByLabelText('Assessment time');
+  const time = screen.getByText('Assessment time:').closest('time');
   expect(time).toHaveAttribute('datetime', evaluatedAt);
   vi.useFakeTimers();
   try {

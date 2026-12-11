@@ -37,8 +37,13 @@ it('loads only manifest assets and verifies completeness', () => {
       '/assets/main.js',
     ]);
     expect(index.ready()).toBe(true);
+    // Bodies are preloaded at startup: deleting build output afterwards does
+    // not affect the in-memory index (immutable built assets).
     rmSync(join(root, 'assets/main.css'));
-    expect(index.ready()).toBe(false);
+    expect(index.ready()).toBe(true);
+    expect(index.files.get('/assets/main.css')?.body.toString()).toBe(
+      'body{color:black}',
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

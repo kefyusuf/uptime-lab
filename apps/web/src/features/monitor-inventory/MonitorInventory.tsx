@@ -63,7 +63,7 @@ export function MonitorInventory({
                 />
                 <a
                   href={'/monitors/' + monitor.id}
-                  aria-label={'Open monitor ' + monitor.id}
+                  aria-label={'Open detail ' + monitor.id}
                   onClick={(event) => {
                     if (
                       event.button === 0 &&

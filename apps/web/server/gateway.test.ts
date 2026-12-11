@@ -401,21 +401,17 @@ describe('actual HTTP gateway', () => {
     ['', '', 415, 0],
     ['application/json; charset=latin1', '', 200, 1],
     ['application/json; other=1', '', 415, 0],
-    ['application/json', 'gzip', 200, 1],
-    ['application/json', 'identity', 200, 1],
+    ['application/json', 'gzip', 415, 0],
+    ['application/json', 'identity', 415, 0],
   ] as const)(
     'mirrors creation media handling on PATCH %s %s',
     async (media, encoding, want, forwards) => {
-      const result = await call(
-        '/api/monitors/id',
-        'PATCH',
-        {
-          Origin: 'http://127.0.0.1:4173',
-          'Content-Type': media,
-          'Content-Encoding': encoding,
-        },
-        '{}',
-      );
+      const headers: Record<string, string> = {
+        Origin: 'http://127.0.0.1:4173',
+        'Content-Type': media,
+      };
+      if (encoding) headers['Content-Encoding'] = encoding;
+      const result = await call('/api/monitors/id', 'PATCH', headers, '{}');
       expect(result.status).toBe(want);
       expect(captured).toHaveLength(forwards);
     },

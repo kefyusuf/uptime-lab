@@ -29,6 +29,15 @@ export function gatewayError(
     }),
   );
 }
+// One shared upstream agent for the process lifetime: per-request agents
+// threw away connection reuse (and their cleanup destroyed the socket being
+// returned to the pool). Idle sockets expire after the agent timeout.
+const upstreamAgent = new Agent({
+  keepAlive: true,
+  maxSockets: 32,
+  timeout: 10_000,
+});
+
 export function forwardApi(
   req: IncomingMessage,
   res: ServerResponse,
@@ -37,7 +46,6 @@ export function forwardApi(
   config: WebConfig,
 ): void {
   const upstreamOrigin = new URL(config.upstreamOrigin);
-  const agent = new Agent({ keepAlive: false });
   let completed = false;
   const upstream = request({
     protocol: upstreamOrigin.protocol,
@@ -45,7 +53,7 @@ export function forwardApi(
     port: upstreamOrigin.port,
     path: route.path,
     method: route.method,
-    agent,
+    agent: upstreamAgent,
     headers: {
       Accept: 'application/json',
       ...(route.method === 'POST' ||
@@ -59,7 +67,6 @@ export function forwardApi(
     clearTimeout(timer);
     res.off('close', disconnect);
     req.off('aborted', disconnect);
-    agent.destroy();
   };
   const fail = (status: number) => {
     if (completed) return;

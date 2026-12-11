@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { MonitorClient } from '../../entities/monitor';
 import { useMonitorDelete } from './useMonitorDelete';
 export function DeleteMonitorControl({
@@ -12,12 +12,27 @@ export function DeleteMonitorControl({
 }) {
   const { state, requestDelete, confirmDelete, cancel, refresh } =
     useMonitorDelete(id, client);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const deleteRef = useRef<HTMLButtonElement>(null);
+  const previousKind = useRef(state.kind);
   useEffect(() => {
     if (state.kind === 'deleted') onDeleted();
   }, [state, onDeleted]);
+  useEffect(() => {
+    const previous = previousKind.current;
+    previousKind.current = state.kind;
+    if (state.kind === 'confirming') {
+      cancelRef.current?.focus();
+    } else if (
+      state.kind === 'idle' &&
+      (previous === 'confirming' || previous === 'uncertain')
+    ) {
+      deleteRef.current?.focus();
+    }
+  }, [state.kind]);
   return (
     <section className="panel" aria-label="Monitor deletion">
-      <h3>Danger zone</h3>
+      <h2>Danger zone</h2>
       <p>
         Deleting removes the Monitor and all of its check evidence permanently.
       </p>
@@ -32,7 +47,9 @@ export function DeleteMonitorControl({
           <button data-testid="confirm-delete" onClick={confirmDelete}>
             Delete permanently
           </button>
-          <button onClick={cancel}>Cancel</button>
+          <button ref={cancelRef} onClick={cancel}>
+            Cancel
+          </button>
         </>
       ) : (
         <>
@@ -40,7 +57,11 @@ export function DeleteMonitorControl({
             <p role="alert">{state.error.message}</p>
           )}
           {state.kind === 'deleting' && <p role="status">Deleting monitor…</p>}
-          <button disabled={state.kind === 'deleting'} onClick={requestDelete}>
+          <button
+            ref={deleteRef}
+            disabled={state.kind === 'deleting'}
+            onClick={requestDelete}
+          >
             Delete monitor
           </button>
           {state.kind === 'uncertain' && (
