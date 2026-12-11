@@ -217,8 +217,8 @@ func TestTargetEditBudget(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPatch, targetEditTestPath, strings.NewReader(body))
 	request.Header.Set("Content-Type", "application/json")
 	targetEditTestHandler(stub).ServeHTTP(recorder, request)
-	if recorder.Code != 400 && recorder.Code != 413 {
-		t.Fatalf("over-budget status=%d", recorder.Code)
+	if recorder.Code != 413 {
+		t.Fatalf("over-budget status=%d, want 413", recorder.Code)
 	}
 	if stub.calls != 0 {
 		t.Fatalf("use case calls = %d, want 0", stub.calls)

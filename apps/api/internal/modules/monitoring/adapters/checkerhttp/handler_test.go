@@ -57,13 +57,16 @@ func TestHandlerClaimSuccessReturnsExactWorkJSON(t *testing.T) {
 	submit := &submitCheckResultStub{}
 	handler := NewHandler(claim, submit)
 
-	response := serve(handler, http.MethodPost, "/internal/checks/claim", "", "ignored body")
+	response := serve(handler, http.MethodPost, "/internal/checks/claim", "", "")
 
 	if response.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d; body=%s", response.Code, http.StatusOK, response.Body.String())
 	}
 	if got := response.Header().Get("Content-Type"); got != "application/json" {
 		t.Fatalf("Content-Type = %q, want application/json", got)
+	}
+	if got := response.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Fatalf("X-Content-Type-Options = %q, want nosniff", got)
 	}
 	if claim.calls != 1 {
 		t.Fatalf("ClaimDueCheck calls = %d, want 1", claim.calls)
@@ -361,6 +364,60 @@ func TestHandlerUnknownAndNonExactPathsRemainNotFound(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestHandlerClaimRejectsBody(t *testing.T) {
+	claim := &claimDueCheckStub{}
+	handler := NewHandler(claim, &submitCheckResultStub{})
+
+	response := serve(handler, http.MethodPost, "/internal/checks/claim", "", "ignored body")
+
+	assertProblem(t, response, http.StatusBadRequest)
+	if claim.calls != 0 {
+		t.Fatalf("ClaimDueCheck calls = %d, want 0", claim.calls)
+	}
+}
+
+func TestHandlerResultBodyLimitAndDuplicateKeys(t *testing.T) {
+	const checkID = "018f22d3-1d6a-7cc0-a37b-46fc3fafd101"
+	path := "/internal/checks/" + checkID + "/result"
+
+	t.Run("oversized known length", func(t *testing.T) {
+		submit := &submitCheckResultStub{}
+		handler := NewHandler(&claimDueCheckStub{}, submit)
+		body := `{"kind":"timeout","durationMs":1,"pad":"` + strings.Repeat("a", 5000) + `"}`
+		response := serve(handler, http.MethodPut, path, "application/json", body)
+		assertProblem(t, response, http.StatusRequestEntityTooLarge)
+		if submit.calls != 0 {
+			t.Fatalf("SubmitCheckResult calls = %d, want 0", submit.calls)
+		}
+	})
+
+	t.Run("oversized chunked", func(t *testing.T) {
+		submit := &submitCheckResultStub{}
+		handler := NewHandler(&claimDueCheckStub{}, submit)
+		body := `{"kind":"timeout","durationMs":1,"pad":"` + strings.Repeat("a", 5000) + `"}`
+		request := httptest.NewRequest(http.MethodPut, path, strings.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		request.ContentLength = -1
+		request.TransferEncoding = []string{"chunked"}
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		assertProblem(t, response, http.StatusRequestEntityTooLarge)
+		if submit.calls != 0 {
+			t.Fatalf("SubmitCheckResult calls = %d, want 0", submit.calls)
+		}
+	})
+
+	t.Run("duplicate key", func(t *testing.T) {
+		submit := &submitCheckResultStub{}
+		handler := NewHandler(&claimDueCheckStub{}, submit)
+		response := serve(handler, http.MethodPut, path, "application/json", `{"kind":"timeout","kind":"timeout","durationMs":1}`)
+		assertProblem(t, response, http.StatusUnprocessableEntity)
+		if submit.calls != 0 {
+			t.Fatalf("SubmitCheckResult calls = %d, want 0", submit.calls)
+		}
+	})
 }
 
 func serve(handler http.Handler, method, path, contentType, body string) *httptest.ResponseRecorder {

@@ -146,8 +146,8 @@ func TestProductionTargetEditTransportSemantics(t *testing.T) {
 	overBudget := patchTargetEdit(t, origin, "/monitors/"+id, `{"targetUrl":"https://example.com/`+strings.Repeat("a", 16384)+`"}`)
 	_, _ = io.Copy(io.Discard, overBudget.Body)
 	_ = overBudget.Body.Close()
-	if overBudget.StatusCode != http.StatusBadRequest {
-		t.Fatalf("over-budget patch = %d, want 400", overBudget.StatusCode)
+	if overBudget.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("over-budget patch = %d, want 413", overBudget.StatusCode)
 	}
 
 	malformed := patchTargetEdit(t, origin, "/monitors/"+id, `{"targetUrl":"https://example.com/edited"`)

@@ -26,7 +26,7 @@ func TestCrossRuntimeInternalFixtures(t *testing.T) {
 		t.Fatalf("work policy = timeout %#v redirects %#v", work["timeoutMs"], work["maxRedirects"])
 	}
 
-	httpResult := decodeFixtureValue(t, "http_response_result.json")
+	httpResult := decodeFixtureObject(t, "http_response_result.json")
 	httpInput, err := parseSubmitCheckResultInput(httpResult)
 	if err != nil {
 		t.Fatalf("parse HTTP response fixture: %v", err)
@@ -38,7 +38,7 @@ func TestCrossRuntimeInternalFixtures(t *testing.T) {
 		t.Fatalf("HTTP fixture status = %#v", httpInput.HTTPStatus)
 	}
 
-	failure := decodeFixtureValue(t, "failure_result.json")
+	failure := decodeFixtureObject(t, "failure_result.json")
 	failureInput, err := parseSubmitCheckResultInput(failure)
 	if err != nil {
 		t.Fatalf("parse failure fixture: %v", err)
