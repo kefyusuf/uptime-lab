@@ -93,6 +93,7 @@ it('logs scheduling PUT with bounded metadata only', async () => {
     'category',
     'durationMs',
     'method',
+    'requestId',
     'status',
   ]);
 });
@@ -129,10 +130,12 @@ it('logs monitor DELETE with bounded metadata only', async () => {
     method: 'DELETE',
     status: 405,
   });
+  expect(logs[0].requestId).toMatch(/^[0-9a-f]{32}$/);
   expect(Object.keys(logs[0]).sort()).toEqual([
     'category',
     'durationMs',
     'method',
+    'requestId',
     'status',
   ]);
 });
@@ -173,6 +176,7 @@ it('logs monitor PATCH with bounded metadata only', async () => {
     'category',
     'durationMs',
     'method',
+    'requestId',
     'status',
   ]);
 });

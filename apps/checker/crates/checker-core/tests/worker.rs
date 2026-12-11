@@ -483,6 +483,73 @@ fn shutdown_cancels_inflight_claim_without_recovery_pause() {
 }
 
 #[test]
+fn worker_stats_count_claim_and_delivery_outcomes() {
+    let control_plane = Arc::new(FakeControlPlane::new(
+        vec![
+            ClaimStep::Return(Ok(Some(work(1)))),
+            ClaimStep::WaitForShutdown,
+        ],
+        vec![
+            SubmitStep::Return(Err(SubmitError::Transport)),
+            SubmitStep::Return(Ok(())),
+        ],
+    ));
+    let worker = Worker::new(
+        Arc::clone(&control_plane),
+        Arc::new(FakeProbe::immediate()),
+        Arc::new(RecordingSleeper::default()),
+        Arc::new(NoopEventSink),
+    );
+    let shutdown = ShutdownToken::new();
+
+    thread::scope(|scope| {
+        let _cancel_on_drop = CancelOnDrop(shutdown.clone());
+        let shutdown_for_worker = shutdown.clone();
+        let worker_ref = &worker;
+        scope.spawn(move || worker_ref.run(&shutdown_for_worker));
+
+        wait_until(|| control_plane.submitted().len() == 2);
+        shutdown.cancel();
+    });
+
+    let stats = worker.stats();
+    assert_eq!(stats.checks_claimed, 1);
+    assert_eq!(stats.probes_completed, 1);
+    assert_eq!(stats.result_retries, 1);
+    assert_eq!(stats.results_delivered, 1);
+    assert_eq!(stats.results_failed, 0);
+    assert_eq!(stats.worker_panics, 0);
+    assert_eq!(stats.active_probes, 0);
+    assert_eq!(stats.drain_timeouts, 0);
+}
+
+#[test]
+fn worker_stats_count_no_work_and_claim_backoffs() {
+    let control_plane = Arc::new(FakeControlPlane::new(
+        vec![
+            ClaimStep::Return(Ok(None)),
+            ClaimStep::Return(Err(ClaimError::Transport)),
+        ],
+        vec![],
+    ));
+    let sleeper = Arc::new(RecordingSleeper::cancelling_on(2));
+    let worker = Worker::new(
+        control_plane,
+        Arc::new(FakeProbe::immediate()),
+        Arc::clone(&sleeper),
+        Arc::new(NoopEventSink),
+    );
+    let shutdown = ShutdownToken::new();
+
+    worker.run(&shutdown);
+
+    let stats = worker.stats();
+    assert_eq!(stats.claim_no_work, 1);
+    assert_eq!(stats.claim_backoffs, 1);
+    assert_eq!(stats.checks_claimed, 0);
+}
+
+#[test]
 fn result_transport_retry_reuses_payload_and_never_reprobes() {
     let control_plane = Arc::new(FakeControlPlane::new(
         vec![

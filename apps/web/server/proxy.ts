@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   Agent,
   request,
@@ -29,6 +30,21 @@ export function gatewayError(
     }),
   );
 }
+// Correlation IDs are minted (or safely echoed) once per browser request and
+// memoized so the access log and the upstream API call share the same ID the
+// Go access log will record.
+const requestIds = new WeakMap<IncomingMessage, string>();
+export function gatewayRequestId(req: IncomingMessage): string {
+  const existing = requestIds.get(req);
+  if (existing) return existing;
+  const incoming = req.headers['x-request-id'];
+  const id =
+    typeof incoming === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(incoming)
+      ? incoming
+      : randomUUID().replaceAll('-', '');
+  requestIds.set(req, id);
+  return id;
+}
 // One shared upstream agent for the process lifetime: per-request agents
 // threw away connection reuse (and their cleanup destroyed the socket being
 // returned to the pool). Idle sockets expire after the agent timeout.
@@ -56,6 +72,7 @@ export function forwardApi(
     agent: upstreamAgent,
     headers: {
       Accept: 'application/json',
+      'X-Request-Id': gatewayRequestId(req),
       ...(route.method === 'POST' ||
       route.method === 'PUT' ||
       route.method === 'PATCH'
@@ -120,7 +137,10 @@ export function forwardApi(
     source.on('end', () => {
       if (completed) return;
       completed = true;
-      const headers: Record<string, string> = { 'Cache-Control': 'no-store' };
+      const headers: Record<string, string> = {
+        'Cache-Control': 'no-store',
+        'X-Request-Id': gatewayRequestId(req),
+      };
       if (source.headers['content-type'])
         headers['Content-Type'] = source.headers['content-type'];
       if (source.headers.allow) headers.Allow = source.headers.allow;
