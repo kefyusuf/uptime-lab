@@ -1,0 +1,7 @@
+# Hadolint configuration for the scheduled security workflow.
+# DL3018 (pin apk versions) is ignored deliberately: base images are pinned
+# by digest (see check-local-dev.sh), and exact apk patch pins break whenever
+# the Alpine repository rotates packages. DL3025 is handled per-line where a
+# shell-form HEALTHCHECK pipeline is required (checker freshness probe).
+ignored:
+  - DL3018

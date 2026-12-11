@@ -23,13 +23,14 @@ COPY apps/checker/ ./
 RUN find . -path ./target -prune -o -type f -exec touch {} + \
     && cargo build --release --locked -p checker
 
-FROM alpine:3.24.2@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 
 LABEL org.opencontainers.image.title="uptime-lab-checker" \
     org.opencontainers.image.description="Rust Checker for uptime-lab" \
     org.opencontainers.image.licenses="MIT"
 
 RUN apk add --no-cache ca-certificates \
+    && apk upgrade --no-cache \
     && addgroup -S -g 10001 uptime \
     && adduser -S -D -H -u 10001 -G uptime uptime \
     && mkdir -p /run/uptime-lab \
@@ -38,6 +39,7 @@ RUN apk add --no-cache ca-certificates \
 COPY --from=builder /src/apps/checker/target/release/checker /usr/local/bin/uptime-lab-checker
 RUN chmod 0555 /usr/local/bin/uptime-lab-checker
 USER 10001:10001
+# hadolint ignore=DL3025
 HEALTHCHECK --interval=10s --timeout=3s --retries=3 --start-period=5s \
     CMD find /run/uptime-lab/ready -mmin -1 2>/dev/null | grep -q . || exit 1
 ENTRYPOINT ["/usr/local/bin/uptime-lab-checker"]

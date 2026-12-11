@@ -342,6 +342,9 @@ case_latest_result_invalid_completed_at() {
 }
 
 case_availability_json_helpers() {
+  # Dynamic source extraction is the test mechanism (sourcing a slice of the
+  # smoke script); the path is constructed at runtime by design.
+  # shellcheck disable=SC1090
   source <(sed -n '/^json_availability_fields()/,/^MONITOR_ID=/p' "$SMOKE" | sed '$d')
   local payload='{ "evidence": {"completedAt":"2026-10-02T12:00:00.123456Z", "checkId":"id"}, "reason":"policy_rejected", "status":"unknown", "evaluatedAt":"2026-10-02T12:00:01Z" }'
   [[ "$(json_availability_keys "$payload")" == 'evaluatedAt,evidence,reason,status' ]] || return 1

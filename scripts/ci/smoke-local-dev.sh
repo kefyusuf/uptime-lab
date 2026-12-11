@@ -15,7 +15,7 @@ trap 'exit 143' TERM
 
 VERSION="$(compose version --short)"
 VERSION="${VERSION#v}"
-IFS=. read -r MAJOR MINOR PATCH <<EOF
+IFS=. read -r MAJOR MINOR _ <<EOF
 $VERSION
 EOF
 MAJOR="${MAJOR:-0}"
@@ -455,12 +455,12 @@ assert_checker_execution_events() {
 
   logs="$(compose logs --no-color checker)"
 
-  claimed_line="$(printf '%s\n' "$logs" | grep -n -F -m1 \
-    "event=check_claimed check_id=$CHECK_RUN_ID monitor_id=$MONITOR_ID" | cut -d: -f1)"
-  probed_line="$(printf '%s\n' "$logs" | grep -n -F -m1 \
-    "event=probe_completed check_id=$CHECK_RUN_ID monitor_id=$MONITOR_ID result_kind=policy_rejected duration_ms=$CHECK_RUN_DURATION_MS" | cut -d: -f1)"
-  delivered_line="$(printf '%s\n' "$logs" | grep -n -F -m1 \
-    "event=result_delivered check_id=$CHECK_RUN_ID monitor_id=$MONITOR_ID result_kind=policy_rejected duration_ms=$CHECK_RUN_DURATION_MS" | cut -d: -f1)"
+  claimed_line="$(grep -n -F -m1 \
+    "event=check_claimed check_id=$CHECK_RUN_ID monitor_id=$MONITOR_ID" <<<"$logs" | cut -d: -f1)"
+  probed_line="$(grep -n -F -m1 \
+    "event=probe_completed check_id=$CHECK_RUN_ID monitor_id=$MONITOR_ID result_kind=policy_rejected duration_ms=$CHECK_RUN_DURATION_MS" <<<"$logs" | cut -d: -f1)"
+  delivered_line="$(grep -n -F -m1 \
+    "event=result_delivered check_id=$CHECK_RUN_ID monitor_id=$MONITOR_ID result_kind=policy_rejected duration_ms=$CHECK_RUN_DURATION_MS" <<<"$logs" | cut -d: -f1)"
 
   [[ -n "$claimed_line" && -n "$probed_line" && -n "$delivered_line" ]] || {
     printf 'Checker logs do not contain the complete cross-runtime execution evidence for CheckRun %s\n' "$CHECK_RUN_ID" >&2
