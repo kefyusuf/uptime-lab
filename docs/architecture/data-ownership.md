@@ -43,9 +43,11 @@ Current durable tables are:
 ~~~text
 monitoring.monitors
 monitoring.check_runs
+monitoring.incidents
+monitoring.incident_state
 ~~~
 
-`monitoring.monitors` stores immutable Monitor registration state.
+`monitoring.monitors` stores Monitor registration state. Identity (`id`) and `created_at` are immutable; `target_url` (target edit) and `paused` (scheduling) are the only mutable columns. Target URLs are bounded to 8192 bytes by domain validation and a database CHECK (migration 00006).
 
 `monitoring.check_runs` stores Go-owned execution identity/timing and terminal normalized results:
 
@@ -60,15 +62,17 @@ http_status
 duration_ms
 ~~~
 
+`monitoring.incidents` stores one durable row per incident window (opened/resolved instants, opening reason, and nullable evidence links to the opening/resolving CheckRuns with `ON DELETE SET NULL`). `monitoring.incident_state` stores the per-Monitor fold state (failure/success streaks and the open-incident pointer) advanced inside the completion transaction.
+
 Database constraints enforce pending/terminal shape, bounds, timestamp ordering, and at most one pending CheckRun per Monitor.
 
-There is no enabled flag, Monitor update/version column, monitor_states table, incidents table, lease owner, worker identity, or materialized status/history projection. The public latest-result read queries existing terminal `monitoring.check_runs`; it does not add duplicated status state.
+There is no enabled flag, Monitor update/version column, monitor_states table, lease owner, worker identity, or materialized status projection. The public latest-result read queries existing terminal `monitoring.check_runs`; it does not add duplicated status state.
 
 ## Persistence Boundary
 
 Monitoring persistence is intentionally narrow.
 
-Monitor persistence supports create/read.
+Monitor persistence supports create/read, target-URL edit, pause/resume scheduling, and serialized hard deletion.
 
 Execution persistence supports atomic due claim and completion. Claim creates the pending CheckRun; Rust does not create or mutate database rows directly.
 
@@ -77,7 +81,10 @@ A separate latest-result read port selects the latest terminal CheckRun without 
 Availability reuses that same read port and samples the injected Go clock after
 row validation. The assessment is computed in memory under the
 [Go availability policy](../backend/go-control-plane.md#availability-policy);
-it introduces no status table, migration, materialized projection, or SQL policy.
+it introduces no status table, materialized projection, or SQL policy. When the
+sequence verdict is `available`, the read also consults durable
+`incident_state`: an open incident aligns the assessment to
+`unavailable/recovering` until the fold resolves it.
 
 Late completion is resolved by Go into durable `worker_timeout` state using the stored deadline.
 
@@ -88,6 +95,11 @@ Versioned SQL lives under `apps/api/migrations`:
 ~~~text
 00001_create_monitoring_monitors.sql
 00002_create_monitoring_check_runs.sql
+00003_add_monitor_inventory_order_index.sql
+00004_add_monitor_scheduling_state.sql
+00005_create_monitoring_incidents.sql
+00006_bound_monitor_target_url.sql
+00007_harden_monitoring_indexes.sql
 ~~~
 
 API startup does not apply migrations.
@@ -112,9 +124,8 @@ No Kafka, RabbitMQ, Redis broker, outbox, or event-sourcing infrastructure is in
 
 Still deferred:
 
-- mutable Monitor lifecycle;
-- full CheckRun history and materialized availability history projection;
-- retention/archival;
+- materialized availability/status history projection;
+- archival beyond the retained newest-50 terminal window;
 - multi-worker leases/identity;
 - broker/outbox topology;
 - production deployment migration orchestration.

@@ -79,8 +79,11 @@ function operationMethods(pathItem) {
   return Object.keys(pathItem).filter((key) => methods.has(key));
 }
 
-function assertNoSecurityOrServers(operation, label) {
-  assert(!own(operation, 'security'), `${label} security must be absent`);
+function assertBearerSecurity(operation, label) {
+  assert(
+    isDeepStrictEqual(operation.security, [{ bearerAuth: [] }]),
+    `${label} security must require bearerAuth`,
+  );
   assert(!own(operation, 'servers'), `${label} servers must be absent`);
 }
 
@@ -144,7 +147,10 @@ export function validateInternalContract(document) {
   assert(!own(document, 'security'), 'root security must be absent');
 
   assert(isObject(document.components), 'components must be an object');
-  assert(!own(document.components, 'securitySchemes'), 'components.securitySchemes must be absent');
+  assert(isObject(document.components.securitySchemes), 'components.securitySchemes must be an object');
+  assertExactKeys(document.components.securitySchemes, ['bearerAuth'], 'components.securitySchemes');
+  assert(document.components.securitySchemes.bearerAuth?.type === 'http', 'bearerAuth.type must be http');
+  assert(document.components.securitySchemes.bearerAuth?.scheme === 'bearer', 'bearerAuth.scheme must be bearer');
   assert(isObject(document.components.schemas), 'components.schemas must be an object');
   assertExactKeys(
     document.components.schemas,
@@ -171,14 +177,16 @@ export function validateInternalContract(document) {
   const result = resultPath.put;
   assert(isObject(claim), 'POST /internal/checks/claim must exist');
   assert(isObject(result), 'PUT /internal/checks/{checkId}/result must exist');
-  assertNoSecurityOrServers(claim, 'claim operation');
-  assertNoSecurityOrServers(result, 'result operation');
+  assertBearerSecurity(claim, 'claim operation');
+  assertBearerSecurity(result, 'result operation');
+  assert(claim.operationId === 'claimDueCheck', 'claim operationId must be claimDueCheck');
+  assert(result.operationId === 'submitCheckResult', 'result operationId must be submitCheckResult');
 
   assert(!own(claim, 'requestBody'), 'claim requestBody must be absent');
-  assertExactKeys(claim.responses, ['200', '204', '405', '500'], 'claim responses');
+  assertExactKeys(claim.responses, ['200', '204', '400', '401', '405', '500'], 'claim responses');
   assertResponseContent(document, claim.responses['200'], 'application/json', 'CheckWork', 'claim 200');
   assertNoContent(claim.responses['204'], 'claim 204');
-  assertProblemResponses(document, claim, ['405', '500'], 'claim');
+  assertProblemResponses(document, claim, ['400', '401', '405', '500'], 'claim');
 
   assert(Array.isArray(result.parameters), 'result parameters must be an array');
   assert(result.parameters.length === 1, 'result operation must define exactly one parameter');
@@ -201,11 +209,11 @@ export function validateInternalContract(document) {
 
   assertExactKeys(
     result.responses,
-    ['204', '400', '404', '409', '415', '422', '405', '500'],
+    ['204', '400', '401', '404', '409', '413', '415', '422', '405', '500'],
     'result responses',
   );
   assertNoContent(result.responses['204'], 'result 204');
-  assertProblemResponses(document, result, ['400', '404', '409', '415', '422', '405', '500'], 'result');
+  assertProblemResponses(document, result, ['400', '401', '404', '409', '413', '415', '422', '405', '500'], 'result');
 
   const work = document.components.schemas.CheckWork;
   assertObjectShape(
@@ -227,7 +235,11 @@ export function validateInternalContract(document) {
     isObject(checkResult) && Array.isArray(checkResult.oneOf) && checkResult.oneOf.length === 2,
     'CheckResult must use exactly two oneOf branches',
   );
-  assertExactKeys(checkResult, ['oneOf'], 'CheckResult');
+  assertExactKeys(checkResult, ['oneOf', 'discriminator'], 'CheckResult');
+  assert(
+    isDeepStrictEqual(checkResult.discriminator, { propertyName: 'kind' }),
+    'CheckResult.discriminator must discriminate by kind',
+  );
   assertSchemaTarget(document, checkResult.oneOf[0], 'HttpResponseResult', 'CheckResult oneOf[0]');
   assertSchemaTarget(document, checkResult.oneOf[1], 'FailureResult', 'CheckResult oneOf[1]');
 
@@ -279,7 +291,9 @@ export function validateInternalContract(document) {
   const problem = document.components.schemas.Problem;
   assert(isObject(problem), 'Problem must be an object');
   assert(problem.type === 'object', 'Problem.type must be object');
-  assert(problem.additionalProperties === false, 'Problem.additionalProperties must be false');
+  assert(problem.additionalProperties !== false, 'Problem.additionalProperties must permit RFC 9457 extensions');
+  assert(Array.isArray(problem.required), 'Problem.required must be an array');
+  assertExactSet(problem.required, ['type', 'title', 'status'], 'Problem.required');
   assertExactKeys(problem.properties, ['type', 'title', 'status', 'detail', 'instance'], 'Problem.properties');
   assertStringFormat(problem.properties.type, 'uri-reference', 'Problem.type');
   assert(problem.properties.title?.type === 'string', 'Problem.title.type must be string');
