@@ -11,6 +11,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
+    time::Duration,
 };
 
 /// Shared boxed error type for Checker orchestration ports.
@@ -43,6 +44,11 @@ impl ShutdownToken {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ClaimError {
     Rejected,
+    /// Transient server-side rejection (408/429/5xx); the request may be
+    /// retried after `retry_after` when the server supplied one.
+    RetryableRejected {
+        retry_after: Option<Duration>,
+    },
     Transport,
     AmbiguousTransport,
     Deadline,
@@ -54,6 +60,7 @@ impl fmt::Display for ClaimError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
             Self::Rejected => "control-plane claim rejected",
+            Self::RetryableRejected { .. } => "control-plane claim temporarily rejected",
             Self::Transport => "control-plane claim transport failure",
             Self::AmbiguousTransport => "ambiguous control-plane claim transport failure",
             Self::Deadline => "control-plane claim deadline exceeded",
@@ -69,6 +76,11 @@ impl Error for ClaimError {}
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SubmitError {
     Rejected,
+    /// Transient server-side rejection (408/429/5xx); the prepared result
+    /// must be retried (honouring `retry_after`) instead of discarded.
+    RetryableRejected {
+        retry_after: Option<Duration>,
+    },
     Transport,
     Deadline,
     Cancelled,
@@ -80,6 +92,7 @@ impl fmt::Display for SubmitError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
             Self::Rejected => "control-plane result rejected",
+            Self::RetryableRejected { .. } => "control-plane result temporarily rejected",
             Self::Transport => "control-plane result transport failure",
             Self::Deadline => "control-plane result deadline exceeded",
             Self::Cancelled => "control-plane result cancelled",

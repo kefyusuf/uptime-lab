@@ -157,6 +157,10 @@ fn claim_maps_definite_rejection_transport_ambiguity_deadline_and_cancellation()
     for (scripted, expected) in [
         (
             Scripted::Response(response(500, Some("application/problem+json"), "secret")),
+            ClaimError::RetryableRejected { retry_after: None },
+        ),
+        (
+            Scripted::Response(response(400, Some("application/problem+json"), "secret")),
             ClaimError::Rejected,
         ),
         (
@@ -261,8 +265,55 @@ where
 }
 
 #[test]
+fn claim_and_submit_map_retryable_statuses_and_retry_after() {
+    for status in [408_u16, 429, 500, 502, 503, 504] {
+        let transport = Arc::new(RecordingTransport::with(vec![Scripted::Response(
+            response(status, Some("application/problem+json"), ""),
+        )]));
+        let client = ControlPlaneClient::from_transport(transport);
+        assert_eq!(
+            client.claim(&ShutdownToken::new()),
+            Err(ClaimError::RetryableRejected { retry_after: None }),
+            "claim status {status}"
+        );
+
+        let transport = Arc::new(RecordingTransport::with(vec![Scripted::Response(
+            response(status, Some("application/problem+json"), ""),
+        )]));
+        let client = ControlPlaneClient::from_transport(transport);
+        let prepared = timeout_prepared(&client);
+        assert_eq!(
+            client.submit_prepared(&prepared, &ShutdownToken::new()),
+            Err(SubmitError::RetryableRejected { retry_after: None }),
+            "submit status {status}"
+        );
+    }
+
+    // Retry-After is honoured and capped at 30 seconds.
+    let mut headers = vec![(
+        "content-type".to_string(),
+        "application/problem+json".to_string(),
+    )];
+    headers.push(("retry-after".to_string(), "120".to_string()));
+    let transport = Arc::new(RecordingTransport::with(vec![Scripted::Response(
+        HttpResponse {
+            status: 503,
+            headers,
+            body: Vec::new(),
+        },
+    )]));
+    let client = ControlPlaneClient::from_transport(transport);
+    assert_eq!(
+        client.claim(&ShutdownToken::new()),
+        Err(ClaimError::RetryableRejected {
+            retry_after: Some(Duration::from_secs(30))
+        })
+    );
+}
+
+#[test]
 fn result_http_statuses_and_transport_failures_are_stable() {
-    for status in [400_u16, 404, 409, 415, 422, 500] {
+    for status in [400_u16, 404, 409, 415, 422] {
         let transport = Arc::new(RecordingTransport::with(vec![Scripted::Response(
             response(status, Some("application/problem+json"), "raw secret"),
         )]));

@@ -1,7 +1,12 @@
 use std::{
-    sync::{Arc, mpsc},
+    panic::{AssertUnwindSafe, catch_unwind},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+        mpsc,
+    },
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use crate::{ClaimError, ControlPlane, Probe, ProbeOutcome, ShutdownToken, SubmitError, WorkItem};
@@ -17,6 +22,33 @@ const CLAIM_BACKOFF: [Duration; 3] = [
 const RESULT_RETRY_BACKOFF: [Duration; 2] =
     [Duration::from_millis(250), Duration::from_millis(500)];
 const COMPLETION_POLL: Duration = Duration::from_millis(10);
+const SHUTDOWN_DRAIN_TIMEOUT: Duration = Duration::from_secs(15);
+const MAX_RETRY_AFTER_WAIT: Duration = Duration::from_secs(30);
+
+/// Equal jitter: returns a duration in [base/2, base]. Derived from a
+/// process-local counter mixed with wall-clock nanos — enough to decorrelate
+/// retries across workers/replicas without a randomness dependency.
+fn jittered(base: Duration) -> Duration {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let sequence = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos() as u64)
+        .unwrap_or(0);
+    let mixed =
+        sequence.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ nanos.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    let millis = base.as_millis() as u64;
+    if millis == 0 {
+        return base;
+    }
+    let half = millis / 2;
+    let spread = millis - half;
+    Duration::from_millis(half + mixed % (spread + 1))
+}
+
+fn retry_after_wait(retry_after: Option<Duration>) -> Duration {
+    retry_after.unwrap_or_default().min(MAX_RETRY_AFTER_WAIT)
+}
 
 pub trait Sleeper: Send + Sync {
     fn sleep(&self, duration: Duration, shutdown: &ShutdownToken) -> bool;
@@ -142,17 +174,45 @@ where
                             result_kind: None,
                             duration_ms: None,
                         });
+                        let panic_check_id = work.id().to_string();
+                        let panic_monitor_id = work.monitor_id().map(str::to_string);
 
                         scope.spawn(move || {
-                            execute_work(
-                                control_plane.as_ref(),
-                                probe.as_ref(),
-                                sleeper.as_ref(),
-                                events.as_ref(),
-                                &shutdown,
-                                work,
-                            );
-                            let _ = completed_tx.send(());
+                            // The guard releases the concurrency slot on every
+                            // exit path, including panics that unwind through
+                            // execute_work; catch_unwind then keeps the worker
+                            // process alive instead of wedging at the cap.
+                            struct CompletionGuard {
+                                sender: mpsc::Sender<()>,
+                            }
+                            impl Drop for CompletionGuard {
+                                fn drop(&mut self) {
+                                    let _ = self.sender.send(());
+                                }
+                            }
+                            let _guard = CompletionGuard {
+                                sender: completed_tx,
+                            };
+
+                            let completed = catch_unwind(AssertUnwindSafe(|| {
+                                execute_work(
+                                    control_plane.as_ref(),
+                                    probe.as_ref(),
+                                    sleeper.as_ref(),
+                                    events.as_ref(),
+                                    &shutdown,
+                                    work,
+                                );
+                            }));
+                            if completed.is_err() {
+                                events.emit(WorkerEvent {
+                                    event: "worker_panic",
+                                    check_id: Some(panic_check_id),
+                                    monitor_id: panic_monitor_id,
+                                    result_kind: None,
+                                    duration_ms: None,
+                                });
+                            }
                         });
                     }
                     Ok(None) => {
@@ -164,7 +224,7 @@ where
                             result_kind: None,
                             duration_ms: None,
                         });
-                        if !self.sleeper.sleep(NO_WORK_DELAY, shutdown) {
+                        if !self.sleeper.sleep(jittered(NO_WORK_DELAY), shutdown) {
                             break;
                         }
                     }
@@ -185,13 +245,21 @@ where
                         }
                     }
                     Err(ClaimError::Cancelled) if shutdown.is_cancelled() => break,
-                    Err(_) => {
+                    Err(error) => {
                         if shutdown.is_cancelled() {
                             break;
                         }
-                        let delay = CLAIM_BACKOFF[claim_backoff_index.min(CLAIM_BACKOFF.len() - 1)];
+                        let base_delay =
+                            CLAIM_BACKOFF[claim_backoff_index.min(CLAIM_BACKOFF.len() - 1)];
                         claim_backoff_index =
                             (claim_backoff_index + 1).min(CLAIM_BACKOFF.len() - 1);
+                        let retry_after = match error {
+                            ClaimError::RetryableRejected { retry_after } => {
+                                retry_after_wait(retry_after)
+                            }
+                            _ => Duration::ZERO,
+                        };
+                        let delay = jittered(base_delay).max(retry_after);
                         self.events.emit(WorkerEvent {
                             event: "claim_backoff",
                             check_id: None,
@@ -207,7 +275,11 @@ where
             }
 
             drop(completed_tx);
+            let drain_deadline = Instant::now() + SHUTDOWN_DRAIN_TIMEOUT;
             while active > 0 {
+                if Instant::now() >= drain_deadline {
+                    break;
+                }
                 match completed_rx.recv_timeout(COMPLETION_POLL) {
                     Ok(()) => active = active.saturating_sub(1),
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -283,8 +355,16 @@ fn execute_work<C, P, S, E>(
                 return;
             }
             Err(SubmitError::Cancelled) if shutdown.is_cancelled() => return,
-            Err(SubmitError::Transport | SubmitError::Deadline) => {
-                let Some(delay) = retry_delays.next() else {
+            Err(
+                error @ (SubmitError::Transport
+                | SubmitError::Deadline
+                | SubmitError::RetryableRejected { .. }),
+            ) => {
+                let retry_after = match error {
+                    SubmitError::RetryableRejected { retry_after } => retry_after_wait(retry_after),
+                    _ => Duration::ZERO,
+                };
+                let Some(base_delay) = retry_delays.next() else {
                     events.emit(WorkerEvent {
                         event: "result_delivery_failed",
                         check_id: Some(work.id().to_string()),
@@ -294,6 +374,7 @@ fn execute_work<C, P, S, E>(
                     });
                     return;
                 };
+                let delay = jittered(base_delay).max(retry_after);
                 events.emit(WorkerEvent {
                     event: "result_retry",
                     check_id: Some(work.id().to_string()),

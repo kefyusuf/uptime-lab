@@ -139,6 +139,8 @@ struct FakeProbe {
     max_active: AtomicUsize,
     block: bool,
     release: AtomicBool,
+    panic_once: AtomicBool,
+    panic_always: AtomicBool,
 }
 
 impl FakeProbe {
@@ -149,6 +151,8 @@ impl FakeProbe {
             max_active: AtomicUsize::new(0),
             block: false,
             release: AtomicBool::new(true),
+            panic_once: AtomicBool::new(false),
+            panic_always: AtomicBool::new(false),
         }
     }
 
@@ -159,6 +163,15 @@ impl FakeProbe {
             max_active: AtomicUsize::new(0),
             block: true,
             release: AtomicBool::new(false),
+            panic_once: AtomicBool::new(false),
+            panic_always: AtomicBool::new(false),
+        }
+    }
+
+    fn panicking_always() -> Self {
+        Self {
+            panic_always: AtomicBool::new(true),
+            ..Self::immediate()
         }
     }
 
@@ -177,6 +190,11 @@ impl Probe for FakeProbe {
             .lock()
             .expect("probe calls lock")
             .push(work.id().to_string());
+
+        if self.panic_always.load(Ordering::SeqCst) || self.panic_once.swap(false, Ordering::SeqCst)
+        {
+            panic!("probe exploded");
+        }
 
         let active = self.active.fetch_add(1, Ordering::SeqCst) + 1;
         self.max_active.fetch_max(active, Ordering::SeqCst);
@@ -343,7 +361,7 @@ fn worker_never_exceeds_four_active_probes_and_claims_serially() {
 }
 
 #[test]
-fn no_work_waits_exactly_one_second() {
+fn no_work_waits_within_jittered_one_second_bound() {
     let control_plane = Arc::new(FakeControlPlane::new(
         vec![ClaimStep::Return(Ok(None))],
         vec![],
@@ -359,7 +377,20 @@ fn no_work_waits_exactly_one_second() {
 
     worker.run(&shutdown);
 
-    assert_eq!(sleeper.durations(), vec![Duration::from_secs(1)]);
+    let durations = sleeper.durations();
+    assert_eq!(durations.len(), 1);
+    assert_jittered(
+        durations[0],
+        Duration::from_millis(500),
+        Duration::from_secs(1),
+    );
+}
+
+fn assert_jittered(duration: Duration, minimum: Duration, maximum: Duration) {
+    assert!(
+        duration >= minimum && duration <= maximum,
+        "duration {duration:?} outside jittered range [{minimum:?}, {maximum:?}]"
+    );
 }
 
 #[test]
@@ -383,13 +414,22 @@ fn ordinary_claim_failures_use_bounded_backoff() {
 
     worker.run(&shutdown);
 
-    assert_eq!(
-        sleeper.durations(),
-        vec![
-            Duration::from_millis(250),
-            Duration::from_millis(500),
-            Duration::from_secs(1),
-        ]
+    let durations = sleeper.durations();
+    assert_eq!(durations.len(), 3);
+    assert_jittered(
+        durations[0],
+        Duration::from_millis(125),
+        Duration::from_millis(250),
+    );
+    assert_jittered(
+        durations[1],
+        Duration::from_millis(250),
+        Duration::from_millis(500),
+    );
+    assert_jittered(
+        durations[2],
+        Duration::from_millis(500),
+        Duration::from_secs(1),
     );
 }
 
@@ -482,8 +522,109 @@ fn result_transport_retry_reuses_payload_and_never_reprobes() {
     assert!(submitted.windows(2).all(|pair| pair[0] == pair[1]));
 
     let durations = sleeper.durations();
-    assert!(durations.contains(&Duration::from_millis(250)));
-    assert!(durations.contains(&Duration::from_millis(500)));
+    assert!(
+        durations
+            .iter()
+            .any(|duration| *duration >= Duration::from_millis(125)
+                && *duration <= Duration::from_millis(250)),
+        "missing jittered first retry delay in {durations:?}"
+    );
+    assert!(
+        durations
+            .iter()
+            .any(|duration| *duration >= Duration::from_millis(250)
+                && *duration <= Duration::from_millis(500)),
+        "missing jittered second retry delay in {durations:?}"
+    );
+}
+
+#[test]
+fn retryable_rejected_submit_is_retried_honouring_retry_after() {
+    let control_plane = Arc::new(FakeControlPlane::new(
+        vec![
+            ClaimStep::Return(Ok(Some(work(3)))),
+            ClaimStep::WaitForShutdown,
+        ],
+        vec![
+            SubmitStep::Return(Err(SubmitError::RetryableRejected {
+                retry_after: Some(Duration::from_secs(2)),
+            })),
+            SubmitStep::Return(Ok(())),
+        ],
+    ));
+    let probe = Arc::new(FakeProbe::immediate());
+    let sleeper = Arc::new(RecordingSleeper::default());
+    let worker = Worker::new(
+        Arc::clone(&control_plane),
+        Arc::clone(&probe),
+        Arc::clone(&sleeper),
+        Arc::new(NoopEventSink),
+    );
+    let shutdown = ShutdownToken::new();
+
+    thread::scope(|scope| {
+        let _cancel_on_drop = CancelOnDrop(shutdown.clone());
+        let shutdown_for_worker = shutdown.clone();
+        scope.spawn(move || worker.run(&shutdown_for_worker));
+
+        wait_until(|| control_plane.submitted().len() == 2);
+        shutdown.cancel();
+    });
+
+    assert_eq!(probe.calls(), vec![work(3).id().to_string()]);
+    let submitted = control_plane.submitted();
+    assert_eq!(submitted.len(), 2);
+    assert_eq!(submitted[0], submitted[1]);
+    assert!(
+        sleeper
+            .durations()
+            .iter()
+            .any(|duration| *duration >= Duration::from_secs(2)),
+        "retry-after was not honoured: {:?}",
+        sleeper.durations()
+    );
+}
+
+#[test]
+fn panicking_probe_releases_slots_and_worker_continues() {
+    let control_plane = Arc::new(FakeControlPlane::new(
+        vec![
+            ClaimStep::Return(Ok(Some(work(1)))),
+            ClaimStep::Return(Ok(Some(work(2)))),
+            ClaimStep::Return(Ok(Some(work(3)))),
+            ClaimStep::Return(Ok(Some(work(4)))),
+            ClaimStep::Return(Ok(Some(work(5)))),
+            ClaimStep::WaitForShutdown,
+        ],
+        vec![],
+    ));
+    let probe = Arc::new(FakeProbe::panicking_always());
+    let events = Arc::new(RecordingEvents::default());
+    let worker = Worker::new(
+        Arc::clone(&control_plane),
+        Arc::clone(&probe),
+        Arc::new(RecordingSleeper::default()),
+        Arc::clone(&events),
+    );
+    let shutdown = ShutdownToken::new();
+
+    thread::scope(|scope| {
+        let _cancel_on_drop = CancelOnDrop(shutdown.clone());
+        let shutdown_for_worker = shutdown.clone();
+        scope.spawn(move || worker.run(&shutdown_for_worker));
+
+        // Five panicking probes exceed the four-slot cap: reaching the fifth
+        // call proves panic paths release their slots.
+        wait_until(|| probe.calls().len() == 5);
+        shutdown.cancel();
+    });
+
+    let panics = events
+        .events()
+        .iter()
+        .filter(|event| event.event == "worker_panic")
+        .count();
+    assert_eq!(panics, 5, "events: {:?}", events.events());
 }
 
 #[test]

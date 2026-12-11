@@ -1,6 +1,7 @@
 use std::{
     collections::HashSet,
     net::{IpAddr, Ipv4Addr, Ipv6Addr},
+    time::Instant,
 };
 
 const MAX_REDIRECTS: u8 = 3;
@@ -9,7 +10,9 @@ const MAX_REDIRECTS: u8 = 3;
 pub struct ResolveError;
 
 pub trait Resolver: Send + Sync {
-    fn resolve(&self, host: &str) -> Result<Vec<IpAddr>, ResolveError>;
+    /// Resolve `host`, giving up once `deadline` passes. Implementations
+    /// based on blocking DNS must bound the caller's wait themselves.
+    fn resolve(&self, host: &str, deadline: Instant) -> Result<Vec<IpAddr>, ResolveError>;
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -83,7 +86,11 @@ impl ValidatedDestination {
         R: Resolver,
     {
         let parsed = parse_absolute_url_with_port_policy(target, false, true)?;
-        validate_test_parsed(parsed, resolver)
+        validate_test_parsed(
+            parsed,
+            resolver,
+            Instant::now() + std::time::Duration::from_secs(30),
+        )
     }
 
     #[cfg(test)]
@@ -105,7 +112,11 @@ impl ValidatedDestination {
             return Err(DestinationError::PolicyRejected);
         }
 
-        validate_test_parsed(parsed, resolver)
+        validate_test_parsed(
+            parsed,
+            resolver,
+            Instant::now() + std::time::Duration::from_secs(30),
+        )
     }
 }
 
@@ -125,9 +136,13 @@ where
         &self.resolver
     }
 
-    pub fn validate(&self, target: &str) -> Result<ValidatedDestination, DestinationError> {
+    pub fn validate(
+        &self,
+        target: &str,
+        deadline: Instant,
+    ) -> Result<ValidatedDestination, DestinationError> {
         let parsed = parse_absolute_url(target, false)?;
-        self.validate_parsed(parsed)
+        self.validate_parsed(parsed, deadline)
     }
 
     pub fn validate_redirect(
@@ -135,6 +150,7 @@ where
         current: &ValidatedDestination,
         location: &str,
         redirects_followed: u8,
+        deadline: Instant,
     ) -> Result<ValidatedDestination, DestinationError> {
         if redirects_followed >= MAX_REDIRECTS {
             return Err(DestinationError::PolicyRejected);
@@ -145,16 +161,20 @@ where
             return Err(DestinationError::PolicyRejected);
         }
 
-        self.validate_parsed(parsed)
+        self.validate_parsed(parsed, deadline)
     }
 
-    fn validate_parsed(&self, parsed: ParsedUrl) -> Result<ValidatedDestination, DestinationError> {
+    fn validate_parsed(
+        &self,
+        parsed: ParsedUrl,
+        deadline: Instant,
+    ) -> Result<ValidatedDestination, DestinationError> {
         let addresses = match &parsed.host {
             Host::Ip(address) => vec![normalize_address(*address)],
             Host::Domain(host) => {
                 let resolved = self
                     .resolver
-                    .resolve(host)
+                    .resolve(host, deadline)
                     .map_err(|_| DestinationError::DnsFailure)?;
                 if resolved.is_empty() {
                     return Err(DestinationError::DnsFailure);
@@ -180,7 +200,7 @@ fn parse_absolute_url_with_port_policy(
     allow_fragment: bool,
     allow_non_default_port: bool,
 ) -> Result<ParsedUrl, DestinationError> {
-    if raw.is_empty() || raw.chars().any(|ch| ch.is_control()) {
+    if raw.is_empty() || raw.chars().any(|ch| ch.is_control() || ch == ' ') {
         return Err(DestinationError::InvalidUrl);
     }
 
@@ -310,6 +330,21 @@ fn parse_authority(authority: &str) -> Result<(Host, String, Option<u16>), Desti
     }
 
     let host = raw_host.to_ascii_lowercase();
+    // Single-label names (e.g. "redis") must never reach the OS resolver:
+    // search-domain expansion would query internal names and leak them.
+    // IP literals are handled above; domains need at least one dot with
+    // non-empty LDH labels.
+    let trimmed = host.strip_suffix('.').unwrap_or(&host);
+    if !trimmed.contains('.')
+        || trimmed.split('.').any(|label| {
+            label.is_empty()
+                || !label
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        })
+    {
+        return Err(DestinationError::InvalidUrl);
+    }
     Ok((Host::Domain(host.clone()), host, port))
 }
 
@@ -342,7 +377,7 @@ fn resolve_reference_with_port_policy(
     location: &str,
     allow_non_default_port: bool,
 ) -> Result<ParsedUrl, DestinationError> {
-    if location.chars().any(|ch| ch.is_control()) {
+    if location.chars().any(|ch| ch.is_control() || ch == ' ') {
         return Err(DestinationError::InvalidUrl);
     }
 
@@ -454,6 +489,7 @@ fn serialize_url(scheme: &str, authority: &str, path: &str, query: Option<&str>)
 fn validate_test_parsed<R>(
     parsed: ParsedUrl,
     resolver: &R,
+    deadline: Instant,
 ) -> Result<ValidatedDestination, DestinationError>
 where
     R: Resolver,
@@ -462,7 +498,7 @@ where
         Host::Ip(address) => vec![normalize_address(*address)],
         Host::Domain(host) => {
             let resolved = resolver
-                .resolve(host)
+                .resolve(host, deadline)
                 .map_err(|_| DestinationError::DnsFailure)?;
             if resolved.is_empty() {
                 return Err(DestinationError::DnsFailure);
@@ -546,6 +582,11 @@ fn ipv4_in_prefix(address: Ipv4Addr, network: Ipv4Addr, prefix: u8) -> bool {
 }
 
 fn is_public_ipv6(address: Ipv6Addr) -> bool {
+    // Global-unicast allowlist first: only 2000::/3 can be public, minus the
+    // IANA special-purpose sub-blocks denied below.
+    if address.segments()[0] & 0xe000 != 0x2000 {
+        return false;
+    }
     let forbidden = [
         (Ipv6Addr::UNSPECIFIED, 96),
         (Ipv6Addr::LOCALHOST, 128),
@@ -557,6 +598,11 @@ fn is_public_ipv6(address: Ipv6Addr) -> bool {
         (Ipv6Addr::new(0x2001, 0x0010, 0, 0, 0, 0, 0, 0), 28),
         (Ipv6Addr::new(0x2001, 0x0020, 0, 0, 0, 0, 0, 0), 28),
         (Ipv6Addr::new(0x2001, 0x0db8, 0, 0, 0, 0, 0, 0), 32),
+        (Ipv6Addr::new(0x2001, 0x0001, 0, 0, 0, 0, 0, 1), 128),
+        (Ipv6Addr::new(0x2001, 0x0001, 0, 0, 0, 0, 0, 2), 128),
+        (Ipv6Addr::new(0x2001, 0x0003, 0, 0, 0, 0, 0, 0), 32),
+        (Ipv6Addr::new(0x2001, 0x0004, 0x0112, 0, 0, 0, 0, 0), 48),
+        (Ipv6Addr::new(0x2620, 0x004f, 0x8000, 0, 0, 0, 0, 0), 48),
         (Ipv6Addr::new(0x2002, 0, 0, 0, 0, 0, 0, 0), 16),
         (Ipv6Addr::new(0x3fff, 0, 0, 0, 0, 0, 0, 0), 20),
         (Ipv6Addr::new(0x5f00, 0, 0, 0, 0, 0, 0, 0), 16),

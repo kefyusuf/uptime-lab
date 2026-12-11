@@ -32,8 +32,34 @@ fn run() -> Result<(), Box<dyn Error>> {
     let events = Arc::new(LifecycleEventSink::new());
     let shutdown = ShutdownToken::new();
 
-    let worker = Worker::new(control_plane, probe, sleeper, events);
-    worker.run(&shutdown);
+    install_signal_handler(&shutdown)?;
 
+    let worker = Worker::new(control_plane, probe, sleeper, Arc::clone(&events));
+    worker.run(&shutdown);
+    events.clear_ready();
+
+    Ok(())
+}
+
+/// Wire SIGTERM/SIGINT to the cooperative shutdown token so orchestrator
+/// termination drains in-flight work instead of killing the process. The
+/// handler thread stays parked for the process lifetime.
+#[cfg(unix)]
+fn install_signal_handler(shutdown: &ShutdownToken) -> Result<(), Box<dyn Error>> {
+    use signal_hook::{consts::SIGINT, consts::SIGTERM, iterator::Signals};
+
+    let mut signals = Signals::new([SIGTERM, SIGINT])?;
+    let signal_shutdown = shutdown.clone();
+    std::thread::spawn(move || {
+        for _signal in &mut signals {
+            signal_shutdown.cancel();
+            break;
+        }
+    });
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn install_signal_handler(_shutdown: &ShutdownToken) -> Result<(), Box<dyn Error>> {
     Ok(())
 }

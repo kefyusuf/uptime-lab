@@ -187,7 +187,7 @@ services:
     tmpfs:
       - /run/uptime-lab:uid=10001,gid=10001,mode=0700
     healthcheck:
-      test: ["CMD-SHELL", "test -f /run/uptime-lab/ready"]
+      test: ["CMD-SHELL", "find /run/uptime-lab/ready -mmin -1 2>/dev/null | grep -q ."]
       interval: 2s
       timeout: 1s
       retries: 10
@@ -327,7 +327,7 @@ mutate_service_line "$TMP/repo/compose.yaml" web "    healthcheck:" "    x-healt
 expect_failure "placeholder missing explicit healthcheck fails" "$CHECKER" "$TMP/repo"
 
 make_fixture
-mutate_service_line "$TMP/repo/compose.yaml" web '      test: ["CMD", "node", "-e", "fetch('\''http://127.0.0.1:8080/healthz'\'').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]' '      test: ["CMD-SHELL", "test -f /run/uptime-lab/ready"]'
+mutate_service_line "$TMP/repo/compose.yaml" web '      test: ["CMD", "node", "-e", "fetch('\''http://127.0.0.1:8080/healthz'\'').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]' '      test: ["CMD-SHELL", "find /run/uptime-lab/ready -mmin -1 2>/dev/null | grep -q ."]'
 expect_failure "Web marker-only health fails" "$CHECKER" "$TMP/repo"
 
 make_fixture
@@ -371,7 +371,7 @@ replace_literal_once "$TMP/repo/compose.yaml" "http://127.0.0.1:8080/readyz" "ht
 expect_failure "API healthcheck without readyz fails" "$CHECKER" "$TMP/repo"
 
 make_fixture
-mutate_service_line "$TMP/repo/compose.yaml" api '      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/readyz"]' '      test: ["CMD-SHELL", "test -f /run/uptime-lab/ready"]'
+mutate_service_line "$TMP/repo/compose.yaml" api '      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/readyz"]' '      test: ["CMD-SHELL", "find /run/uptime-lab/ready -mmin -1 2>/dev/null | grep -q ."]'
 expect_failure "API placeholder readiness marker fails" "$CHECKER" "$TMP/repo"
 
 make_fixture
@@ -406,7 +406,7 @@ mutate_service_line "$TMP/repo/compose.yaml" checker "    read_only: true" ""
 expect_failure "Checker missing read_only fails" "$CHECKER" "$TMP/repo"
 
 make_fixture
-mutate_service_line "$TMP/repo/compose.yaml" checker '      test: ["CMD-SHELL", "test -f /run/uptime-lab/ready"]' '      test: ["CMD-SHELL", "test -f /run/uptime-lab/not-ready"]'
+mutate_service_line "$TMP/repo/compose.yaml" checker '      test: ["CMD-SHELL", "find /run/uptime-lab/ready -mmin -1 2>/dev/null | grep -q ."]' '      test: ["CMD-SHELL", "test -f /run/uptime-lab/not-ready"]'
 expect_failure "Checker healthcheck without readiness marker fails" "$CHECKER" "$TMP/repo"
 
 make_fixture

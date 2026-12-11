@@ -98,6 +98,11 @@ where
         match response.status {
             204 if response.body.is_empty() => Ok(None),
             200 => decode_work(response).map(Some),
+            400..=599 if is_retryable_status(response.status) => {
+                Err(ClaimError::RetryableRejected {
+                    retry_after: parse_retry_after(&response.headers),
+                })
+            }
             400..=599 => Err(ClaimError::Rejected),
             _ => Err(ClaimError::InvalidResponse),
         }
@@ -122,6 +127,11 @@ where
 
         match response.status {
             204 if response.body.is_empty() => Ok(()),
+            400..=599 if is_retryable_status(response.status) => {
+                Err(SubmitError::RetryableRejected {
+                    retry_after: parse_retry_after(&response.headers),
+                })
+            }
             400..=599 => Err(SubmitError::Rejected),
             _ => Err(SubmitError::InvalidResponse),
         }
@@ -220,6 +230,18 @@ fn prepare_result(work_id: &str, outcome: &ProbeOutcome) -> Result<PreparedResul
         path: format!("{RESULT_PREFIX}{work_id}{RESULT_SUFFIX}"),
         body,
     })
+}
+
+const MAX_RETRY_AFTER: Duration = Duration::from_secs(30);
+
+fn is_retryable_status(status: u16) -> bool {
+    matches!(status, 408 | 429 | 500..=599)
+}
+
+fn parse_retry_after(headers: &[(String, String)]) -> Option<Duration> {
+    let raw = transport::header(headers, "retry-after")?;
+    let seconds = raw.trim().parse::<u64>().ok()?;
+    Some(Duration::from_secs(seconds).min(MAX_RETRY_AFTER))
 }
 
 fn map_claim_transport(error: TransportError) -> ClaimError {
