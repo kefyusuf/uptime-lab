@@ -120,7 +120,10 @@ impl EventSink for LifecycleEventSink {
         if event.event == "worker_started"
             && let Err(error) = self.mark_ready()
         {
-            eprintln!("event=readiness_marker_failed error_kind={:?}", error.kind());
+            eprintln!(
+                "event=readiness_marker_failed error_kind={:?}",
+                error.kind()
+            );
         }
 
         eprintln!("{}", format_event(&event));

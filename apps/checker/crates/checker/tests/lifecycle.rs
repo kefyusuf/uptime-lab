@@ -35,8 +35,14 @@ fn config_auth_token_is_validated_and_never_debug_printed() {
         .expect("valid auth token should be accepted");
 
     let rendered = format!("{config:?}");
-    assert!(!rendered.contains(token), "debug output leaked token: {rendered}");
-    assert!(rendered.contains("[redacted]"), "debug output should redact token: {rendered}");
+    assert!(
+        !rendered.contains(token),
+        "debug output leaked token: {rendered}"
+    );
+    assert!(
+        rendered.contains("[redacted]"),
+        "debug output should redact token: {rendered}"
+    );
 
     let header = config
         .control_plane_auth_token()
