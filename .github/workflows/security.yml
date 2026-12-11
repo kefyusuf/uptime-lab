@@ -111,12 +111,14 @@ jobs:
           severity: warning
 
       - name: Dockerfile lint (Hadolint)
-        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
-        with:
-          dockerfiles: |
-            apps/api/Dockerfile
-            apps/checker/Dockerfile
-            apps/web/Dockerfile
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            --entrypoint hadolint \
+            -v "$PWD:/work" -w /work \
+            hadolint/hadolint@sha256:e34c5043282e5d76212d5aff8e0cf002fb9348d6ccf19bd487b4a4675a16ff6d \
+            --config /work/.hadolint.yaml \
+            apps/api/Dockerfile apps/checker/Dockerfile apps/web/Dockerfile
 
       - name: GitHub Actions lint (actionlint)
         run: |
