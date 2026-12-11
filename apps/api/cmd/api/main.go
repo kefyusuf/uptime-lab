@@ -2,9 +2,7 @@ package main
 
 import (
 	"context"
-	"crypto/subtle"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -86,17 +84,37 @@ func run() int {
 			IdleConns:     stats.IdleConns(),
 		}
 	})
-	options := httpserver.Options{
-		Logger:    logger,
-		Metrics:   metrics,
-		RateLimit: httpserver.NewRateLimiter(120, 60),
+
+	internalTLSConfig, err := runtimeConfig.InternalTLSConfig()
+	if err != nil {
+		logger.Error(
+			"internal TLS configuration failed",
+			"event", "startup_failed",
+			"stage", "config",
+			"error", err,
+		)
+		return 1
 	}
-	publicServer := httpserver.NewWithOptions(runtimeConfig.HTTPAddr, readiness, publicHandler, options)
+
+	publicOptions := httpserver.Options{
+		Logger:      logger,
+		Metrics:     metrics,
+		RateLimit:   httpserver.NewRateLimiter(120, 60),
+		BearerToken: runtimeConfig.PublicAuthToken,
+	}
+	internalOptions := httpserver.Options{
+		Logger:      logger,
+		Metrics:     metrics,
+		RateLimit:   httpserver.NewRateLimiter(120, 60),
+		BearerToken: runtimeConfig.InternalAuthToken,
+		TLSConfig:   internalTLSConfig,
+	}
+	publicServer := httpserver.NewWithOptions(runtimeConfig.HTTPAddr, readiness, publicHandler, publicOptions)
 	internalServer := httpserver.NewWithOptions(
 		runtimeConfig.InternalHTTPAddr,
 		nil,
-		internalAuth(runtimeConfig.InternalAuthToken, internalHandler),
-		options,
+		internalHandler,
+		internalOptions,
 	)
 
 	logger.Info(
@@ -104,6 +122,9 @@ func run() int {
 		"event", "startup",
 		"http_addr", runtimeConfig.HTTPAddr,
 		"internal_http_addr", runtimeConfig.InternalHTTPAddr,
+		"public_auth", runtimeConfig.PublicAuthToken != "",
+		"internal_tls", internalTLSConfig != nil,
+		"internal_mtls", runtimeConfig.InternalTLSClientCAFile != "",
 	)
 
 	if err := runServers(ctx, publicServer, internalServer); err != nil {
@@ -155,46 +176,6 @@ func runServers(ctx context.Context, servers ...*httpserver.Server) error {
 		}
 	}
 	return firstErr
-}
-
-// internalAuth requires a constant-time-matched bearer token when one is
-// configured. With no token the internal listener is loopback-bound by
-// configuration guardrail and requests pass through.
-func internalAuth(token string, next http.Handler) http.Handler {
-	if token == "" {
-		return next
-	}
-	expected := []byte("Bearer " + token)
-	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		presented := []byte(request.Header.Get("Authorization"))
-		if subtle.ConstantTimeCompare(presented, expected) != 1 {
-			writer.Header().Set("WWW-Authenticate", "Bearer")
-			writeInternalProblem(writer, http.StatusUnauthorized, "The checker credentials are invalid.")
-			return
-		}
-		next.ServeHTTP(writer, request)
-	})
-}
-
-func writeInternalProblem(writer http.ResponseWriter, status int, detail string) {
-	payload, err := json.Marshal(struct {
-		Type   string `json:"type"`
-		Title  string `json:"title"`
-		Status int    `json:"status"`
-		Detail string `json:"detail"`
-	}{
-		Type:   "about:blank",
-		Title:  http.StatusText(status),
-		Status: status,
-		Detail: detail,
-	})
-	if err != nil {
-		writer.WriteHeader(http.StatusInternalServerError)
-		return
-	}
-	writer.Header().Set("Content-Type", "application/problem+json")
-	writer.WriteHeader(status)
-	_, _ = writer.Write(payload)
 }
 
 func composeMonitoring(pool *pgxpool.Pool, logger *slog.Logger) (http.Handler, http.Handler, *migrations.CompatibilityChecker, *sql.DB, error) {

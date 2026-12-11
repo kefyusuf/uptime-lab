@@ -103,7 +103,7 @@ for service in api checker;do
   compose up -d --wait --wait-timeout 60 "$service"
   deletion restart "$service" after "$("$DOCKER_BIN" inspect --format '{{.State.StartedAt}}' "$container")"
 done
-compose exec -T web node --input-type=module -e 'const id=process.argv[1];const paths={monitor:"/monitors/"+id,availability:"/monitors/"+id+"/availability",latestResult:"/monitors/"+id+"/latest-result",scheduling:"/monitors/"+id+"/scheduling"};const out={};for(const name of Object.keys(paths)){const response=await fetch("http://api:8080"+paths[name]);out[name]=response.status;}console.log(JSON.stringify(out));' "$DELETION_ID" > "$WORK/deletion-reads.json"
+compose exec -T web node --input-type=module -e 'const id=process.argv[1];const paths={monitor:"/monitors/"+id,availability:"/monitors/"+id+"/availability",latestResult:"/monitors/"+id+"/latest-result",scheduling:"/monitors/"+id+"/scheduling"};const out={};for(const name of Object.keys(paths)){const response=await fetch("http://api:8080"+paths[name],{headers:{Authorization:"Bearer uptime_lab_public_local_dev_token_32"}});out[name]=response.status;}console.log(JSON.stringify(out));' "$DELETION_ID" > "$WORK/deletion-reads.json"
 deletion record-reads "$WORK/deletion-reads.json"
 CLAIMED_CHECK="$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8")).deletion.checkRunsBeforeDelete[0]' "$WEB_BROWSER_ARTIFACT")"
 compose exec -T web node --input-type=module -e 'const check=process.argv[1],token=process.argv[2];const response=await fetch("http://api:8081/internal/checks/"+check+"/result",{method:"PUT",headers:{"content-type":"application/json",authorization:"Bearer "+token},body:JSON.stringify({kind:"http_response",durationMs:123,httpStatus:204})});console.log(JSON.stringify({status:response.status,attempts:1}));' "$CLAIMED_CHECK" "${UPTIME_LAB_INTERNAL_AUTH_TOKEN:-uptime_lab_internal_local}" > "$WORK/deletion-delivery.json"
@@ -127,7 +127,7 @@ history restart api before "$("$DOCKER_BIN" inspect --format '{{.State.StartedAt
 compose restart api
 compose up -d --wait --wait-timeout 60 api
 history restart api after "$("$DOCKER_BIN" inspect --format '{{.State.StartedAt}}' "$(compose ps -q api)")"
-HISTORY_READS="$(compose exec -T web node --input-type=module -e 'const id=process.argv[1];const r=await fetch("http://api:8080/monitors/"+id+"/history?limit=20");console.log(JSON.stringify({history:r.status}));' "$HISTORY_ID")"
+HISTORY_READS="$(compose exec -T web node --input-type=module -e 'const id=process.argv[1];const r=await fetch("http://api:8080/monitors/"+id+"/history?limit=20",{headers:{Authorization:"Bearer uptime_lab_public_local_dev_token_32"}});console.log(JSON.stringify({history:r.status}));' "$HISTORY_ID")"
 printf '%s' "$HISTORY_READS" > "$WORK/history-reads.json"
 history record-reads "$WORK/history-reads.json"
 HISTORY_ROWS_SQL="$(history sql-rows)"
@@ -159,7 +159,7 @@ done
 API_CONTAINER="$(compose ps -q api)"
 compose restart api
 compose up -d --wait --wait-timeout 60 api
-EDIT_READS="$(compose exec -T web node --input-type=module -e 'const id=process.argv[1];const response=await fetch("http://api:8080/monitors/"+id);const body=await response.json();console.log(JSON.stringify({monitor:response.status,targetUrl:body.targetUrl}));' "$EDIT_ID")"
+EDIT_READS="$(compose exec -T web node --input-type=module -e 'const id=process.argv[1];const response=await fetch("http://api:8080/monitors/"+id,{headers:{Authorization:"Bearer uptime_lab_public_local_dev_token_32"}});const body=await response.json();console.log(JSON.stringify({monitor:response.status,targetUrl:body.targetUrl}));' "$EDIT_ID")"
 printf '%s' "$EDIT_READS" > "$WORK/edit-reads.json"
 edit record-reads "$WORK/edit-reads.json"
 # Re-capture the old evidence rows on the restarted adapter so the verifier
@@ -189,7 +189,7 @@ confirmation restart api before "$("$DOCKER_BIN" inspect --format '{{.State.Star
 compose restart api
 compose up -d --wait --wait-timeout 60 api
 confirmation restart api after "$("$DOCKER_BIN" inspect --format '{{.State.StartedAt}}' "$(compose ps -q api)")"
-CONFIRMATION_READS="$(compose exec -T web node --input-type=module -e 'const id=process.argv[1];const r=await fetch("http://api:8080/monitors/"+id+"/availability");const b=await r.json();console.log(JSON.stringify({availability:r.status,status:b.status,reason:b.reason,checkId:b.evidence?.checkId}));' "$CONFIRMATION_ID")"
+CONFIRMATION_READS="$(compose exec -T web node --input-type=module -e 'const id=process.argv[1];const r=await fetch("http://api:8080/monitors/"+id+"/availability",{headers:{Authorization:"Bearer uptime_lab_public_local_dev_token_32"}});const b=await r.json();console.log(JSON.stringify({availability:r.status,status:b.status,reason:b.reason,checkId:b.evidence?.checkId}));' "$CONFIRMATION_ID")"
 printf '%s' "$CONFIRMATION_READS" > "$WORK/confirmation-reads.json"
 confirmation record-reads "$WORK/confirmation-reads.json"
 CONFIRMATION_ROWS_SQL="$(confirmation sql-rows)"
@@ -233,7 +233,7 @@ incident restart api before "$("$DOCKER_BIN" inspect --format '{{.State.StartedA
 compose restart api
 compose up -d --wait --wait-timeout 60 api
 incident restart api after "$("$DOCKER_BIN" inspect --format '{{.State.StartedAt}}' "$(compose ps -q api)")"
-INCIDENT_READS="$(compose exec -T web node --input-type=module -e 'const id=process.argv[1];const incidents=await fetch("http://api:8080/monitors/"+id+"/incidents");const availability=await fetch("http://api:8080/monitors/"+id+"/availability");console.log(JSON.stringify({incidents:incidents.status,availability:availability.status}));' "$INCIDENT_ID")"
+INCIDENT_READS="$(compose exec -T web node --input-type=module -e 'const id=process.argv[1];const incidents=await fetch("http://api:8080/monitors/"+id+"/incidents",{headers:{Authorization:"Bearer uptime_lab_public_local_dev_token_32"}});const availability=await fetch("http://api:8080/monitors/"+id+"/availability",{headers:{Authorization:"Bearer uptime_lab_public_local_dev_token_32"}});console.log(JSON.stringify({incidents:incidents.status,availability:availability.status}));' "$INCIDENT_ID")"
 printf '%s' "$INCIDENT_READS" > "$WORK/incident-reads.json"
 incident record-reads "$WORK/incident-reads.json"
 browser incident-restart

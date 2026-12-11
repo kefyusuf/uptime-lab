@@ -72,6 +72,10 @@ UPTIME_LAB_INTERNAL_AUTH_TOKEN=${UPTIME_LAB_INTERNAL_AUTH_TOKEN:-uptime_lab_inte
 
 The API serves the internal Checker routes on the dedicated `:8081` listener (not the public `:8080` listener) and requires the shared bearer token above; override `UPTIME_LAB_INTERNAL_AUTH_TOKEN` on the host to use a different local secret.
 
+The public API likewise requires `UPTIME_LAB_PUBLIC_AUTH_TOKEN` (minimum 32 characters, supplied by the Compose default for local evaluation); the web gateway injects it server-side from the same host variable, so override it once on the host before any use beyond throwaway local evaluation.
+
+To enable internal TLS or mTLS, mount PEM files into the `api` and `checker` services via a Compose override, set `UPTIME_LAB_CONTROL_PLANE_URL=https://api:8081`, and configure the matching `UPTIME_LAB_INTERNAL_TLS_*_FILE` / `UPTIME_LAB_CONTROL_PLANE_TLS_*_FILE` paths inside the containers (see `.env.example` comments). The bearer tokens remain required with TLS enabled.
+
 Both API and Checker are non-root/read-only-compatible. Checker readiness uses `/run/uptime-lab/ready`.
 
 ## Fresh Database Bootstrap

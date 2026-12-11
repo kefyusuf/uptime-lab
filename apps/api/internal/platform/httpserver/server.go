@@ -3,6 +3,8 @@ package httpserver
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -34,10 +36,15 @@ type ReadinessChecker interface {
 // Options carries optional platform middlewareconfiguration. A nil Logger
 // disables access logging and panic-cause logging; a nil Metrics disables
 // /metrics and RED recording; a nil RateLimit disables rate limiting.
+// A non-empty BearerToken requires a constant-time-matched bearer credential
+// on every route except the liveness/readiness probes; a non-nil TLSConfig
+// makes Serve wrap its listener in TLS.
 type Options struct {
-	Logger    *slog.Logger
-	Metrics   *Metrics
-	RateLimit *RateLimiter
+	Logger      *slog.Logger
+	Metrics     *Metrics
+	RateLimit   *RateLimiter
+	BearerToken string
+	TLSConfig   *tls.Config
 }
 
 // RateLimiter is a per-client token bucket for mutating requests.
@@ -99,6 +106,7 @@ type Server struct {
 	logger           *slog.Logger
 	metrics          *Metrics
 	rateLimit        *RateLimiter
+	bearerExpected   []byte
 }
 
 // New constructs the HTTP server with platform operational routes taking precedence over product traffic.
@@ -117,6 +125,9 @@ func NewWithOptions(addr string, readiness ReadinessChecker, product http.Handle
 		logger:           options.Logger,
 		metrics:          options.Metrics,
 		rateLimit:        options.RateLimit,
+	}
+	if options.BearerToken != "" {
+		server.bearerExpected = []byte("Bearer " + options.BearerToken)
 	}
 
 	if product == nil {
@@ -144,6 +155,7 @@ func NewWithOptions(addr string, readiness ReadinessChecker, product http.Handle
 	httpServer := &http.Server{
 		Addr:              addr,
 		Handler:           server.wrap(dispatch),
+		TLSConfig:         options.TLSConfig,
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,
@@ -198,6 +210,17 @@ func (server *Server) wrap(next http.Handler) http.Handler {
 		recorder := &statusRecorder{ResponseWriter: writer, status: http.StatusOK}
 		started := time.Now()
 
+		if server.bearerExpected != nil && !authExemptPath(request.URL.Path) {
+			presented := []byte(request.Header.Get("Authorization"))
+			if subtle.ConstantTimeCompare(presented, server.bearerExpected) != 1 {
+				writer.Header().Set("WWW-Authenticate", "Bearer")
+				writePlatformProblem(writer, http.StatusUnauthorized, "The credentials are invalid.")
+				recorder.status = http.StatusUnauthorized
+				server.record(request, route, requestID, recorder.status, time.Since(started))
+				return
+			}
+		}
+
 		if server.rateLimit != nil && isMutatingMethod(request.Method) && !server.rateLimit.allow(clientKey(request)) {
 			writer.Header().Set("Retry-After", "1")
 			writePlatformProblem(writer, http.StatusTooManyRequests, "The server is receiving too many requests.")
@@ -245,6 +268,13 @@ func (server *Server) record(request *http.Request, route, requestID string, sta
 			"duration_ms", duration.Milliseconds(),
 		)
 	}
+}
+
+// authExemptPath reports the operational probes that must stay reachable
+// without credentials (container healthchecks). /metrics is deliberately
+// not exempt: scrapers present the same bearer credential as API clients.
+func authExemptPath(path string) bool {
+	return path == "/livez" || path == "/readyz"
 }
 
 func isMutatingMethod(method string) bool {
@@ -317,7 +347,11 @@ func (server *Server) Run(ctx context.Context) error {
 }
 
 // Serve runs on an existing listener and performs bounded graceful shutdown.
+// When a TLSConfig was supplied, the listener is wrapped in TLS first.
 func (server *Server) Serve(ctx context.Context, listener net.Listener) error {
+	if server.httpServer.TLSConfig != nil {
+		listener = tls.NewListener(listener, server.httpServer.TLSConfig)
+	}
 	result := make(chan error, 1)
 	go func() {
 		result <- server.httpServer.Serve(listener)

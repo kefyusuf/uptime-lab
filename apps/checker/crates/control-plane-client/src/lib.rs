@@ -13,8 +13,8 @@ use checker_core::{ClaimError, ControlPlane, ProbeOutcome, ShutdownToken, Submit
 
 use json::{Value, parse_flat_object};
 pub use transport::{
-    AuthToken, ClientConfigError, HttpRequest, HttpResponse, StdHttpTransport, Transport,
-    TransportError,
+    AuthToken, ClientConfigError, HttpRequest, HttpResponse, StdHttpTransport, TlsOptions,
+    Transport, TransportError,
 };
 
 const OPERATION_TIMEOUT: Duration = Duration::from_secs(5);
@@ -82,6 +82,24 @@ impl ControlPlaneClient<StdHttpTransport> {
     ) -> Result<Self, ClientConfigError> {
         Ok(Self {
             transport: StdHttpTransport::connect_with_auth_token(base_url, auth_token)?,
+        })
+    }
+
+    pub fn connect_with_tls_files(
+        base_url: &str,
+        auth_token: Option<AuthToken>,
+        ca_file: Option<&std::path::Path>,
+        client_cert_file: Option<&std::path::Path>,
+        client_key_file: Option<&std::path::Path>,
+    ) -> Result<Self, ClientConfigError> {
+        Ok(Self {
+            transport: StdHttpTransport::connect_with_tls_files(
+                base_url,
+                auth_token,
+                ca_file,
+                client_cert_file,
+                client_key_file,
+            )?,
         })
     }
 }

@@ -279,7 +279,9 @@ The API image remains non-root and read-only-compatible and contains both API an
 
 Canonical Compose publishes no application host ports.
 
-The Rust Checker reaches the internal API through `http://api:8081` inside the Compose network. The internal execution routes are served on a dedicated listener (`UPTIME_LAB_INTERNAL_HTTP_ADDR`, default `:8081`), separate from the public listener, and require a bearer token (`UPTIME_LAB_INTERNAL_AUTH_TOKEN`) whenever the internal listener is not loopback-bound.
+The Rust Checker reaches the internal API through `http://api:8081` inside the Compose network. The internal execution routes are served on a dedicated listener (`UPTIME_LAB_INTERNAL_HTTP_ADDR`, default `:8081`), separate from the public listener, and require a bearer token (`UPTIME_LAB_INTERNAL_AUTH_TOKEN`) whenever the internal listener is not loopback-bound. Setting `UPTIME_LAB_INTERNAL_TLS_CERT_FILE`/`UPTIME_LAB_INTERNAL_TLS_KEY_FILE` enables TLS 1.2+ on that listener, and `UPTIME_LAB_INTERNAL_TLS_CLIENT_CA_FILE` additionally requires verified client certificates (mTLS); the bearer token stays required in all modes.
+
+The public listener requires a bearer token (`UPTIME_LAB_PUBLIC_AUTH_TOKEN`, minimum 32 characters) whenever it is bound beyond loopback — the default `:8080` bind fails closed without one. The web gateway injects the matching `UPTIME_LAB_PUBLIC_API_TOKEN` server-side; `/livez` and `/readyz` stay unauthenticated for healthchecks, while `/metrics` requires the credential.
 
 ## CI
 

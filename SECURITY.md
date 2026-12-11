@@ -2,7 +2,7 @@
 
 ## Project Status
 
-`uptime-lab` is a local-evaluation system (single operator, loopback entry). It is not suitable for arbitrary public-internet exposure: the public API is unauthenticated by design for the local topology, and remote ingress/TLS and public authorization remain release gates. The internal Checker listener is separate and requires a bearer token whenever it is not loopback-bound.
+`uptime-lab` is a local-evaluation system (single operator, loopback entry). It is not suitable for arbitrary public-internet exposure: the public API is protected by a single shared bearer credential (injected by the web gateway server-side, never held by the browser), which is an evaluation boundary rather than multi-operator identity, and ingress TLS remains the operator's reverse-proxy concern. The internal Checker listener is separate, requires a bearer token whenever it is not loopback-bound, and can additionally require TLS/mTLS via operator-supplied PEM files.
 
 ## Reporting a Vulnerability
 
@@ -32,7 +32,7 @@ The checker initiates outbound requests to user-provided targets. That capabilit
 - bounded redirect count,
 - bounded concurrency and resource use.
 
-These controls are necessary but not sufficient for safe public exposure. Public authentication/authorization, TLS ingress, and operational quotas remain required before any non-loopback deployment claim.
+These controls are necessary but not sufficient for safe public exposure. Multi-operator identity/authorization, TLS ingress, and operational quotas remain required before any non-loopback deployment claim.
 
 ## Security Fixes
 

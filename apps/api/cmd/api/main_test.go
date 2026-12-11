@@ -2,7 +2,6 @@ package main
 
 import (
 	"net/http"
-	"net/http/httptest"
 	"testing"
 	"time"
 	"uuid"
@@ -53,69 +52,6 @@ func testProductRouter(publicHandler, internalHandler http.Handler) http.Handler
 		}
 		publicHandler.ServeHTTP(writer, request)
 	})
-}
-
-func TestInternalAuthRequiresMatchingBearerToken(t *testing.T) {
-	calls := 0
-	next := http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
-		calls++
-		writer.WriteHeader(http.StatusAccepted)
-	})
-	handler := internalAuth("0123456789abcdef0123456789abcdef", next)
-
-	for _, test := range []struct {
-		name       string
-		header     string
-		wantStatus int
-		wantCalls  int
-	}{
-		{name: "missing token", header: "", wantStatus: http.StatusUnauthorized, wantCalls: 0},
-		{name: "wrong token", header: "Bearer wrong-token-value-0123456789", wantStatus: http.StatusUnauthorized, wantCalls: 0},
-		{name: "wrong scheme", header: "Basic 0123456789abcdef0123456789abcdef", wantStatus: http.StatusUnauthorized, wantCalls: 0},
-		{name: "matching token", header: "Bearer 0123456789abcdef0123456789abcdef", wantStatus: http.StatusAccepted, wantCalls: 1},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			calls = 0
-			recorder := httptest.NewRecorder()
-			request := httptest.NewRequest(http.MethodPost, "/internal/checks/claim", nil)
-			if test.header != "" {
-				request.Header.Set("Authorization", test.header)
-			}
-
-			handler.ServeHTTP(recorder, request)
-
-			if recorder.Code != test.wantStatus {
-				t.Fatalf("status = %d, want %d; body=%s", recorder.Code, test.wantStatus, recorder.Body.String())
-			}
-			if calls != test.wantCalls {
-				t.Fatalf("next handler calls = %d, want %d", calls, test.wantCalls)
-			}
-			if test.wantStatus == http.StatusUnauthorized {
-				if got := recorder.Header().Get("WWW-Authenticate"); got != "Bearer" {
-					t.Fatalf("WWW-Authenticate = %q, want Bearer", got)
-				}
-				if got := recorder.Header().Get("Content-Type"); got != "application/problem+json" {
-					t.Fatalf("Content-Type = %q, want application/problem+json", got)
-				}
-			}
-		})
-	}
-}
-
-func TestInternalAuthPassesThroughWhenNoTokenConfigured(t *testing.T) {
-	calls := 0
-	next := http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
-		calls++
-		writer.WriteHeader(http.StatusAccepted)
-	})
-	handler := internalAuth("", next)
-
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/internal/checks/claim", nil))
-
-	if recorder.Code != http.StatusAccepted || calls != 1 {
-		t.Fatalf("status = %d calls = %d, want 202/1", recorder.Code, calls)
-	}
 }
 
 func TestProductionClockReturnsUTCMicrosecondPrecision(t *testing.T) {

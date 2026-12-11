@@ -123,7 +123,18 @@ UPTIME_LAB_CONTROL_PLANE_URL=http://api:8081
 UPTIME_LAB_INTERNAL_AUTH_TOKEN=<shared internal bearer token>
 ~~~
 
-When a token is configured, claim and result requests carry `Authorization: Bearer <token>`; the token is never written to logs.
+When a token is configured, claim and result requests carry `Authorization: Bearer <token>`; the token is never written to logs. Each operation also originates an `X-Request-Id` correlation ID (see ADR-0009).
+
+For TLS/mTLS operation, point the URL at `https://` and configure PEM files:
+
+~~~text
+UPTIME_LAB_CONTROL_PLANE_URL=https://api:8081
+UPTIME_LAB_CONTROL_PLANE_TLS_CA_FILE=<CA PEM shown to the internal listener>
+UPTIME_LAB_CONTROL_PLANE_TLS_CLIENT_CERT_FILE=<checker client certificate PEM>
+UPTIME_LAB_CONTROL_PLANE_TLS_CLIENT_KEY_FILE=<checker client key PEM>
+~~~
+
+The client certificate/key pair must be configured together; TLS files against an `http://` URL fail closed at startup. Without a CA file, public WebPKI roots are used.
 
 The Checker health contract uses:
 

@@ -16,4 +16,7 @@ regexes = [
 ]
 paths = [
   '''apps/web/\.mimosa/''',
+  # Synthetic self-signed TLS fixtures for control-plane-client tests only;
+  # they protect nothing and must never be reused outside tests.
+  '''apps/checker/crates/control-plane-client/tests/fixtures/''',
 ]

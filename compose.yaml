@@ -5,6 +5,9 @@ services:
       dockerfile: apps/web/Dockerfile
     environment:
       UPTIME_LAB_WEB_PORT: ${UPTIME_LAB_WEB_PORT:-4173}
+      # Server-side public API credential, injected by the gateway. The
+      # browser never sees it; it must match the API's public token.
+      UPTIME_LAB_PUBLIC_API_TOKEN: ${UPTIME_LAB_PUBLIC_AUTH_TOKEN:-uptime_lab_public_local_dev_token_32}
     init: true
     read_only: true
     cap_drop:
@@ -43,6 +46,11 @@ services:
       UPTIME_LAB_HTTP_ADDR: ":8080"
       UPTIME_LAB_INTERNAL_HTTP_ADDR: ":8081"
       UPTIME_LAB_INTERNAL_AUTH_TOKEN: ${UPTIME_LAB_INTERNAL_AUTH_TOKEN:-uptime_lab_internal_local}
+      UPTIME_LAB_PUBLIC_AUTH_TOKEN: ${UPTIME_LAB_PUBLIC_AUTH_TOKEN:-uptime_lab_public_local_dev_token_32}
+      # Optional internal TLS/mTLS PEM files (mount via compose override).
+      UPTIME_LAB_INTERNAL_TLS_CERT_FILE: ${UPTIME_LAB_INTERNAL_TLS_CERT_FILE:-}
+      UPTIME_LAB_INTERNAL_TLS_KEY_FILE: ${UPTIME_LAB_INTERNAL_TLS_KEY_FILE:-}
+      UPTIME_LAB_INTERNAL_TLS_CLIENT_CA_FILE: ${UPTIME_LAB_INTERNAL_TLS_CLIENT_CA_FILE:-}
       UPTIME_LAB_LOG_LEVEL: info
       PGHOST: db
       PGPORT: "5432"
@@ -73,8 +81,13 @@ services:
       context: .
       dockerfile: apps/checker/Dockerfile
     environment:
+      # For TLS/mTLS, use a Compose override that switches this to
+      # https://api:8081 together with the TLS file settings and mounts.
       UPTIME_LAB_CONTROL_PLANE_URL: http://api:8081
       UPTIME_LAB_INTERNAL_AUTH_TOKEN: ${UPTIME_LAB_INTERNAL_AUTH_TOKEN:-uptime_lab_internal_local}
+      UPTIME_LAB_CONTROL_PLANE_TLS_CA_FILE: ${UPTIME_LAB_CONTROL_PLANE_TLS_CA_FILE:-}
+      UPTIME_LAB_CONTROL_PLANE_TLS_CLIENT_CERT_FILE: ${UPTIME_LAB_CONTROL_PLANE_TLS_CLIENT_CERT_FILE:-}
+      UPTIME_LAB_CONTROL_PLANE_TLS_CLIENT_KEY_FILE: ${UPTIME_LAB_CONTROL_PLANE_TLS_CLIENT_KEY_FILE:-}
     init: true
     read_only: true
     cap_drop:

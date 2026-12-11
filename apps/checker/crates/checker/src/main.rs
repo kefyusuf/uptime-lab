@@ -1,9 +1,11 @@
 #![forbid(unsafe_code)]
 
-use std::{env, error::Error, process, sync::Arc};
+use std::{env, error::Error, path::PathBuf, process, sync::Arc};
 
 use checker::{
-    CONTROL_PLANE_AUTH_TOKEN_ENV, CONTROL_PLANE_URL_ENV, CheckerConfig, LifecycleEventSink,
+    CONTROL_PLANE_AUTH_TOKEN_ENV, CONTROL_PLANE_TLS_CA_FILE_ENV,
+    CONTROL_PLANE_TLS_CLIENT_CERT_FILE_ENV, CONTROL_PLANE_TLS_CLIENT_KEY_FILE_ENV,
+    CONTROL_PLANE_URL_ENV, CheckerConfig, LifecycleEventSink,
 };
 use checker_core::{ShutdownToken, ThreadSleeper, Worker};
 use control_plane_client::ControlPlaneClient;
@@ -21,12 +23,29 @@ fn run() -> Result<(), Box<dyn Error>> {
     let raw_token = env::var(CONTROL_PLANE_AUTH_TOKEN_ENV)
         .ok()
         .filter(|value| !value.is_empty());
-    let config = CheckerConfig::parse(raw_control_plane.as_deref())?.with_auth_token(raw_token)?;
+    let env_file = |name: &str| env::var(name).ok().filter(|value| !value.is_empty());
+    let config = CheckerConfig::parse(raw_control_plane.as_deref())?
+        .with_auth_token(raw_token)?
+        .with_tls_files(
+            env_file(CONTROL_PLANE_TLS_CA_FILE_ENV),
+            env_file(CONTROL_PLANE_TLS_CLIENT_CERT_FILE_ENV),
+            env_file(CONTROL_PLANE_TLS_CLIENT_KEY_FILE_ENV),
+        )?;
 
-    let control_plane = Arc::new(ControlPlaneClient::connect_with_auth_token(
-        config.control_plane_base_url(),
-        config.control_plane_auth_token().cloned(),
-    )?);
+    let control_plane = Arc::new(if config.has_tls_files() {
+        ControlPlaneClient::connect_with_tls_files(
+            config.control_plane_base_url(),
+            config.control_plane_auth_token().cloned(),
+            config.tls_ca_file().map(PathBuf::as_path),
+            config.tls_client_cert_file().map(PathBuf::as_path),
+            config.tls_client_key_file().map(PathBuf::as_path),
+        )?
+    } else {
+        ControlPlaneClient::connect_with_auth_token(
+            config.control_plane_base_url(),
+            config.control_plane_auth_token().cloned(),
+        )?
+    });
     let probe = Arc::new(HttpProbe::new());
     let sleeper = Arc::new(ThreadSleeper);
     let events = Arc::new(LifecycleEventSink::new());

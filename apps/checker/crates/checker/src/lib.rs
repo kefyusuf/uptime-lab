@@ -17,6 +17,11 @@ use control_plane_client::AuthToken;
 pub const READY_MARKER_PATH: &str = "/run/uptime-lab/ready";
 pub const CONTROL_PLANE_URL_ENV: &str = "UPTIME_LAB_CONTROL_PLANE_URL";
 pub const CONTROL_PLANE_AUTH_TOKEN_ENV: &str = "UPTIME_LAB_INTERNAL_AUTH_TOKEN";
+pub const CONTROL_PLANE_TLS_CA_FILE_ENV: &str = "UPTIME_LAB_CONTROL_PLANE_TLS_CA_FILE";
+pub const CONTROL_PLANE_TLS_CLIENT_CERT_FILE_ENV: &str =
+    "UPTIME_LAB_CONTROL_PLANE_TLS_CLIENT_CERT_FILE";
+pub const CONTROL_PLANE_TLS_CLIENT_KEY_FILE_ENV: &str =
+    "UPTIME_LAB_CONTROL_PLANE_TLS_CLIENT_KEY_FILE";
 
 const MIN_AUTH_TOKEN_LENGTH: usize = 16;
 
@@ -24,6 +29,9 @@ const MIN_AUTH_TOKEN_LENGTH: usize = 16;
 pub struct CheckerConfig {
     control_plane_base_url: String,
     control_plane_auth_token: Option<AuthToken>,
+    tls_ca_file: Option<PathBuf>,
+    tls_client_cert_file: Option<PathBuf>,
+    tls_client_key_file: Option<PathBuf>,
 }
 
 impl fmt::Debug for CheckerConfig {
@@ -32,6 +40,9 @@ impl fmt::Debug for CheckerConfig {
             .debug_struct("CheckerConfig")
             .field("control_plane_base_url", &self.control_plane_base_url)
             .field("control_plane_auth_token", &self.control_plane_auth_token)
+            .field("tls_ca_file", &self.tls_ca_file)
+            .field("tls_client_cert_file", &self.tls_client_cert_file)
+            .field("tls_client_key_file", &self.tls_client_key_file)
             .finish()
     }
 }
@@ -41,7 +52,7 @@ impl CheckerConfig {
         let value = raw.ok_or(ConfigError::MissingControlPlaneUrl)?;
         if value.is_empty()
             || value.trim() != value
-            || !value.starts_with("http://")
+            || !(value.starts_with("http://") || value.starts_with("https://"))
             || value.contains(char::is_whitespace)
         {
             return Err(ConfigError::InvalidControlPlaneUrl);
@@ -50,7 +61,63 @@ impl CheckerConfig {
         Ok(Self {
             control_plane_base_url: value.to_string(),
             control_plane_auth_token: None,
+            tls_ca_file: None,
+            tls_client_cert_file: None,
+            tls_client_key_file: None,
         })
+    }
+
+    /// Attach optional TLS PEM file paths. Fails closed when the client
+    /// cert/key are unpaired, a path is blank, or TLS files accompany a
+    /// plaintext `http://` URL (which would silently downgrade transport
+    /// security for the bearer credential).
+    pub fn with_tls_files(
+        mut self,
+        ca_file: Option<String>,
+        client_cert_file: Option<String>,
+        client_key_file: Option<String>,
+    ) -> Result<Self, ConfigError> {
+        let convert = |raw: Option<String>| -> Result<Option<PathBuf>, ConfigError> {
+            match raw {
+                None => Ok(None),
+                Some(value) if value.is_empty() || value.trim() != value => {
+                    Err(ConfigError::InvalidTlsFiles)
+                }
+                Some(value) => Ok(Some(PathBuf::from(value))),
+            }
+        };
+        self.tls_ca_file = convert(ca_file)?;
+        self.tls_client_cert_file = convert(client_cert_file)?;
+        self.tls_client_key_file = convert(client_key_file)?;
+
+        if self.tls_client_cert_file.is_some() != self.tls_client_key_file.is_some() {
+            return Err(ConfigError::InvalidTlsFiles);
+        }
+        let has_tls_files = self.tls_ca_file.is_some()
+            || self.tls_client_cert_file.is_some()
+            || self.tls_client_key_file.is_some();
+        if has_tls_files && !self.control_plane_base_url.starts_with("https://") {
+            return Err(ConfigError::InvalidTlsFiles);
+        }
+        Ok(self)
+    }
+
+    pub fn tls_ca_file(&self) -> Option<&PathBuf> {
+        self.tls_ca_file.as_ref()
+    }
+
+    pub fn tls_client_cert_file(&self) -> Option<&PathBuf> {
+        self.tls_client_cert_file.as_ref()
+    }
+
+    pub fn tls_client_key_file(&self) -> Option<&PathBuf> {
+        self.tls_client_key_file.as_ref()
+    }
+
+    pub fn has_tls_files(&self) -> bool {
+        self.tls_ca_file.is_some()
+            || self.tls_client_cert_file.is_some()
+            || self.tls_client_key_file.is_some()
     }
 
     pub fn with_auth_token(mut self, raw: Option<String>) -> Result<Self, ConfigError> {
@@ -80,6 +147,7 @@ pub enum ConfigError {
     MissingControlPlaneUrl,
     InvalidControlPlaneUrl,
     InvalidAuthToken,
+    InvalidTlsFiles,
 }
 
 impl fmt::Display for ConfigError {
@@ -88,6 +156,7 @@ impl fmt::Display for ConfigError {
             Self::MissingControlPlaneUrl => "control-plane base URL is required",
             Self::InvalidControlPlaneUrl => "control-plane base URL is invalid",
             Self::InvalidAuthToken => "control-plane auth token is invalid",
+            Self::InvalidTlsFiles => "control-plane TLS file configuration is invalid",
         })
     }
 }

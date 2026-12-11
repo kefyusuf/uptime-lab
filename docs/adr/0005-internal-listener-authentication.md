@@ -39,6 +39,29 @@ Costs:
 - operators must provision the shared token for container-network deployments (Compose provides a documented local-development default);
 - bearer credentials travel over the private container network in cleartext until TLS lands.
 
+## Amendment (2026-12-11, issue #108)
+
+The two Path-B gates recorded above have since been implemented on the same
+listener split; this amendment supersedes only the "remains a gate" statements:
+
+- **Internal transport TLS/mTLS (opt-in):** `UPTIME_LAB_INTERNAL_TLS_CERT_FILE`
+  + `UPTIME_LAB_INTERNAL_TLS_KEY_FILE` enable TLS 1.2+ on the internal
+  listener. Adding `UPTIME_LAB_INTERNAL_TLS_CLIENT_CA_FILE` switches it to
+  require-and-verify client certificates. The Rust Checker consumes the
+  matching `UPTIME_LAB_CONTROL_PLANE_TLS_*_FILE` settings with an
+  `https://` control-plane URL; TLS files against an `http://` URL fail
+  closed at startup. Bearer authentication remains required in both modes
+  (defense in depth). The plaintext default stays for the single-host
+  private-network topology only.
+- **Public API authentication:** the public listener requires
+  `Authorization: Bearer <token>` (`UPTIME_LAB_PUBLIC_AUTH_TOKEN`, minimum 32
+  characters) whenever it is bound beyond loopback; configuration fails
+  closed otherwise. Liveness/readiness probes stay unauthenticated for
+  container healthchecks; `/metrics` requires the same credential. The web
+  gateway injects the token server-side (`UPTIME_LAB_PUBLIC_API_TOKEN`) so
+  the browser never holds it. The public OpenAPI declares
+  `components.securitySchemes.bearerAuth` and per-operation `security`.
+
 ## Related Documentation
 
 - [Container View](../architecture/container-view.md)
