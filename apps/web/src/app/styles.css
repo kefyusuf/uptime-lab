@@ -40,6 +40,81 @@ input:focus-visible {
   margin: 0 auto;
   padding: 0 28px;
 }
+.console-shell {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  min-height: 100vh;
+}
+.console-sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  padding: 25px 20px;
+  background: #edf1f7;
+  border-right: 1px solid #dbe1eb;
+}
+.console-nav {
+  display: grid;
+  gap: 6px;
+}
+.nav-item {
+  display: block;
+  padding: 10px 14px;
+  border-radius: 9px;
+  text-decoration: none;
+  color: #223652;
+  font-weight: 600;
+}
+.nav-item:hover {
+  background: #e0e7f2;
+}
+.nav-item-active {
+  background: #254ea8;
+  color: white;
+}
+.nav-item-active:hover {
+  background: #254ea8;
+}
+.console-sidebar .workspace-label {
+  margin-top: auto;
+  align-self: flex-start;
+}
+.console-body {
+  min-width: 0;
+  width: 100%;
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: 42px 28px 0;
+}
+.detail-tabs {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  border-bottom: 2px solid #dbe1eb;
+}
+.tab-button {
+  margin: 0;
+  border: none;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  padding: 10px 16px;
+  color: #223652;
+}
+.tab-button[aria-selected='true'] {
+  border-bottom-color: #254ea8;
+  color: #254ea8;
+  font-weight: 700;
+}
+[role='tabpanel'][hidden] {
+  display: none;
+}
 .site-header {
   display: flex;
   align-items: center;
@@ -274,6 +349,32 @@ time {
 @media (max-width: 760px) {
   .shell {
     padding: 0 18px;
+  }
+  .console-shell {
+    grid-template-columns: 1fr;
+    padding: 0;
+  }
+  .console-sidebar {
+    position: static;
+    height: auto;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px;
+    padding: 16px 18px;
+    border-right: none;
+    border-bottom: 1px solid #dbe1eb;
+  }
+  .console-nav {
+    display: flex;
+    gap: 4px;
+    margin-left: auto;
+  }
+  .console-sidebar .workspace-label {
+    margin-top: 0;
+  }
+  .console-body {
+    padding: 24px 18px 0;
   }
   .site-header {
     margin-bottom: 24px;

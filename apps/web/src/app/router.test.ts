@@ -2,14 +2,14 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { navigate, parsePage } from './router';
 afterEach(() => window.history.replaceState(null, '', '/'));
-it('recognizes only creation and detail routes', () => {
-  expect(parsePage('/')).toEqual({ kind: 'create' });
+it('recognizes only list and detail routes', () => {
+  expect(parsePage('/')).toEqual({ kind: 'list' });
+  expect(parsePage('/monitors')).toEqual({ kind: 'list' });
   expect(parsePage('/monitors/ABC-id')).toEqual({
     kind: 'detail',
     id: 'ABC-id',
   });
   for (const path of [
-    '/monitors',
     '/monitors/id/history',
     '//evil.example',
     '/monitors/%2e%2e',

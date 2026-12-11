@@ -1,4 +1,10 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import {
+  Fragment,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
 import {
   AvailabilityCard,
   LatestResultCard,
@@ -11,6 +17,14 @@ import { DeleteMonitorControl } from '../features/delete-monitor';
 import { MonitorHistorySection } from '../features/monitor-history';
 import { MonitorIncidentsSection } from '../features/monitor-incidents';
 import { EditMonitorTargetControl } from '../features/edit-monitor-target';
+
+const DETAIL_TABS = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'history', label: 'History' },
+  { id: 'incidents', label: 'Incidents' },
+  { id: 'settings', label: 'Settings' },
+] as const;
+type DetailTab = (typeof DETAIL_TABS)[number]['id'];
 export function MonitorDetailPage({
   id,
   client,
@@ -21,7 +35,29 @@ export function MonitorDetailPage({
   onDeleted: () => void;
 }) {
   const reads = useMonitorReads(id, client),
-    heading = useRef<HTMLHeadingElement>(null);
+    heading = useRef<HTMLHeadingElement>(null),
+    tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const [activeTab, setActiveTab] = useState<DetailTab>('overview');
+
+  function onTabKeyDown(
+    event: KeyboardEvent<HTMLButtonElement>,
+    index: number,
+  ): void {
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowRight') {
+      nextIndex = (index + 1) % DETAIL_TABS.length;
+    } else if (event.key === 'ArrowLeft') {
+      nextIndex = (index - 1 + DETAIL_TABS.length) % DETAIL_TABS.length;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = DETAIL_TABS.length - 1;
+    }
+    if (nextIndex === null) return;
+    event.preventDefault();
+    setActiveTab(DETAIL_TABS[nextIndex].id);
+    tabRefs.current[nextIndex]?.focus();
+  }
   useEffect(() => {
     heading.current?.focus();
   }, [id]);
@@ -87,23 +123,88 @@ export function MonitorDetailPage({
       </section>
       {reads.monitor.kind !== 'error' && knownTarget && (
         <Fragment key={id}>
-          <EditMonitorTargetControl
-            id={id}
-            client={client}
-            targetUrl={knownTarget}
-            onEdited={reads.refresh}
-          />
-          <MonitorSchedulingControl id={id} client={client} />
-          <MonitorHistorySection id={id} client={client} />
-          <MonitorIncidentsSection id={id} client={client} />
-          <DeleteMonitorControl id={id} client={client} onDeleted={onDeleted} />
+          <div
+            className="detail-tabs"
+            role="tablist"
+            aria-label="Monitor sections"
+          >
+            {DETAIL_TABS.map((tab, index) => (
+              <button
+                key={tab.id}
+                ref={(element) => {
+                  tabRefs.current[index] = element;
+                }}
+                type="button"
+                role="tab"
+                id={`monitor-tab-${tab.id}`}
+                aria-selected={activeTab === tab.id}
+                aria-controls={`monitor-panel-${tab.id}`}
+                tabIndex={activeTab === tab.id ? 0 : -1}
+                className="tab-button"
+                onClick={() => setActiveTab(tab.id)}
+                onKeyDown={(event) => onTabKeyDown(event, index)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          <div
+            role="tabpanel"
+            id="monitor-panel-overview"
+            aria-labelledby="monitor-tab-overview"
+            hidden={activeTab !== 'overview'}
+          >
+            <div className="detail-layout">
+              {monitor && (
+                <div className="result-layout">
+                  <AvailabilityCard state={reads.availability} />
+                  <LatestResultCard state={reads.latest} />
+                </div>
+              )}
+              <EditMonitorTargetControl
+                id={id}
+                client={client}
+                targetUrl={knownTarget}
+                onEdited={reads.refresh}
+              />
+              <MonitorSchedulingControl id={id} client={client} />
+            </div>
+          </div>
+          <div
+            role="tabpanel"
+            id="monitor-panel-history"
+            aria-labelledby="monitor-tab-history"
+            hidden={activeTab !== 'history'}
+          >
+            {activeTab === 'history' && (
+              <MonitorHistorySection id={id} client={client} />
+            )}
+          </div>
+          <div
+            role="tabpanel"
+            id="monitor-panel-incidents"
+            aria-labelledby="monitor-tab-incidents"
+            hidden={activeTab !== 'incidents'}
+          >
+            {activeTab === 'incidents' && (
+              <MonitorIncidentsSection id={id} client={client} />
+            )}
+          </div>
+          <div
+            role="tabpanel"
+            id="monitor-panel-settings"
+            aria-labelledby="monitor-tab-settings"
+            hidden={activeTab !== 'settings'}
+          >
+            {activeTab === 'settings' && (
+              <DeleteMonitorControl
+                id={id}
+                client={client}
+                onDeleted={onDeleted}
+              />
+            )}
+          </div>
         </Fragment>
-      )}
-      {monitor && (
-        <div className="result-layout">
-          <AvailabilityCard state={reads.availability} />
-          <LatestResultCard state={reads.latest} />
-        </div>
       )}
     </div>
   );

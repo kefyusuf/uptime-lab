@@ -55,7 +55,7 @@ test('built local monitor journey', async ({ page, request }) => {
     expect(bg).toBe('rgb(255, 255, 255)');
     await page.goBack();
     await expect(
-      page.getByRole('heading', { name: 'Create monitor' }),
+      page.getByRole('heading', { name: 'Monitors', exact: true }),
     ).toBeVisible();
     await page.goForward();
     await expect(page.getByTestId('monitor-id')).toHaveText(id!);
@@ -259,6 +259,7 @@ test('built local monitor journey', async ({ page, request }) => {
       expect(id).toMatch(/^[0-9a-f-]{36}$/);
       expect(id).not.toBe(saved.id);
       await expect(page.getByTestId('scheduling-state')).toHaveText('Active');
+      await page.getByRole('tab', { name: 'Settings' }).click();
       const deleteButton = page.getByRole('button', { name: 'Delete monitor' });
       await expect(deleteButton).toBeEnabled();
       await deleteButton.click();
@@ -279,9 +280,10 @@ test('built local monitor journey', async ({ page, request }) => {
       await expect(page.getByTestId('monitor-id')).toHaveText(
         deletionMonitorId,
       );
+      await page.getByRole('tab', { name: 'Settings' }).click();
       await page.getByRole('button', { name: 'Delete monitor' }).click();
       await page.getByRole('button', { name: 'Delete permanently' }).click();
-      await page.waitForURL('/');
+      await page.waitForURL('/monitors');
       const inventoryRows = page.getByTestId('inventory-row');
       await expect(inventoryRows.first()).toBeVisible();
       await expect(
@@ -302,6 +304,7 @@ test('built local monitor journey', async ({ page, request }) => {
     };
     const historyMonitorId = (saved.history as { monitorId: string }).monitorId;
     await page.goto('/monitors/' + historyMonitorId);
+    await page.getByRole('tab', { name: 'History' }).click();
     await expect(page.getByTestId('history-list')).toBeVisible();
     const firstIds = await page
       .getByTestId('history-entry')
@@ -461,6 +464,7 @@ test('built local monitor journey', async ({ page, request }) => {
       await expect(page.getByTestId('monitor-target')).toHaveText(
         incidentTarget,
       );
+      await page.getByRole('tab', { name: 'Incidents' }).click();
       await expect(page.getByTestId('incidents-empty')).toBeVisible();
       writeFileSync(
         artifact,
@@ -471,6 +475,7 @@ test('built local monitor journey', async ({ page, request }) => {
         .monitorId;
       await page.goto('/monitors/' + monitorId);
       await expect(page.getByTestId('monitor-id')).toHaveText(monitorId);
+      await page.getByRole('tab', { name: 'Incidents' }).click();
       await page.getByRole('button', { name: 'Refresh incidents' }).click();
       const entry = page.getByTestId('incident-entry');
       await expect(entry).toHaveCount(1);

@@ -219,6 +219,8 @@ it('composes the delete control after a known monitor and navigates on confirmat
   api.deleteMonitor = vi.fn().mockResolvedValue({ kind: 'deleted' });
   const onDeleted = vi.fn();
   render(<MonitorDetailPage id={id} client={api} onDeleted={onDeleted} />);
+  await screen.findByTestId('monitor-target');
+  await userEvent.click(screen.getByRole('tab', { name: 'Settings' }));
   await waitFor(() =>
     expect(
       screen.getByRole('button', { name: 'Delete monitor' }),
@@ -328,13 +330,16 @@ it('keeps edit independent of scheduling, deletion and history', async () => {
     expect(screen.getByText('Target updated.')).toBeInTheDocument(),
   );
   expect(api.getScheduling).toHaveBeenCalledTimes(1);
-  expect(api.getHistory).toHaveBeenCalledTimes(1);
+  expect(api.getHistory).not.toHaveBeenCalled();
   expect(api.deleteMonitor).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole('tab', { name: 'History' }));
+  await waitFor(() => expect(api.getHistory).toHaveBeenCalledTimes(1));
 });
 it('detailPageShowsIncidentSection', async () => {
   const api = client();
   render(<MonitorDetailPage id={id} client={api} onDeleted={() => {}} />);
   await screen.findByTestId('monitor-target');
+  await userEvent.click(screen.getByRole('tab', { name: 'Incidents' }));
   expect(
     await screen.findByRole('region', { name: 'Durable incident history' }),
   ).toBeInTheDocument();
@@ -347,6 +352,37 @@ it('detailPageShowsIncidentSection', async () => {
     null,
     expect.any(AbortSignal),
   );
+});
+it('switches detail sections with tabs and arrow keys', async () => {
+  const api = client();
+  render(<MonitorDetailPage id={id} client={api} onDeleted={() => {}} />);
+  await screen.findByTestId('monitor-target');
+  const overview = screen.getByRole('tab', { name: 'Overview' });
+  const history = screen.getByRole('tab', { name: 'History' });
+  expect(overview).toHaveAttribute('aria-selected', 'true');
+  expect(history).toHaveAttribute('aria-selected', 'false');
+  expect(screen.getByRole('tabpanel')).toHaveAttribute(
+    'id',
+    'monitor-panel-overview',
+  );
+
+  overview.focus();
+  await userEvent.keyboard('{ArrowRight}');
+  expect(history).toHaveAttribute('aria-selected', 'true');
+  expect(history).toHaveFocus();
+  expect(
+    await screen.findByRole('region', { name: 'Check-run history' }),
+  ).toBeInTheDocument();
+
+  await userEvent.keyboard('{ArrowLeft}');
+  expect(overview).toHaveAttribute('aria-selected', 'true');
+  expect(overview).toHaveFocus();
+  await userEvent.keyboard('{End}');
+  expect(screen.getByRole('tab', { name: 'Settings' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  expect(screen.getByRole('tab', { name: 'Settings' })).toHaveFocus();
 });
 it('availabilityCardUnchanged', async () => {
   const api = client();

@@ -1,8 +1,15 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { createMonitorClient, type MonitorClient } from '../entities/monitor';
-import { CreateMonitorPage } from '../pages/CreateMonitorPage';
+import { MonitorsPage } from '../pages/MonitorsPage';
 import { MonitorDetailPage } from '../pages/MonitorDetailPage';
 import { navigate, parsePage, subscribeNavigation } from './router';
+
+function focusCreateForm(): void {
+  window.setTimeout(() => {
+    document.getElementById('target-url')?.focus();
+  }, 0);
+}
+
 export function App({
   client: providedClient,
 }: { client?: MonitorClient } = {}) {
@@ -18,8 +25,8 @@ export function App({
     page = parsePage(path);
   const pageKey = page.kind === 'detail' ? page.id : page.kind;
   const title =
-    page.kind === 'create'
-      ? 'Create monitor · uptime-lab'
+    page.kind === 'list'
+      ? 'Monitors · uptime-lab'
       : page.kind === 'detail'
         ? 'Monitor detail · uptime-lab'
         : 'Page not found · uptime-lab';
@@ -27,15 +34,16 @@ export function App({
     document.title = title;
     document.querySelector<HTMLElement>('#main h1')?.focus();
   }, [pageKey, title]);
+  const monitorsCurrent = page.kind === 'list' ? 'page' : undefined;
   return (
-    <div className="shell">
+    <div className="shell console-shell">
       <a className="skip-link" href="#main">
         Skip to content
       </a>
-      <header className="site-header">
+      <aside className="console-sidebar">
         <a
           className="brand"
-          href="/"
+          href="/monitors"
           onClick={(event) => {
             if (
               !event.ctrlKey &&
@@ -44,7 +52,7 @@ export function App({
               !event.altKey
             ) {
               event.preventDefault();
-              navigate('/');
+              navigate('/monitors');
             }
           }}
         >
@@ -53,28 +61,70 @@ export function App({
           </span>
           <span className="brand-name">uptime-lab</span>
         </a>
-        <span className="workspace-label">Local workspace</span>
-      </header>
-      <main id="main">
-        {page.kind === 'create' ? (
-          <CreateMonitorPage client={client} onNavigate={navigate} />
-        ) : page.kind === 'detail' ? (
-          <MonitorDetailPage
-            key={page.id}
-            id={page.id}
-            client={client}
-            onDeleted={() => navigate('/')}
-          />
-        ) : (
-          <section className="panel">
-            <h1 tabIndex={-1}>Page not found</h1>
-            <p>Return to the registration screen to open a monitor.</p>
-          </section>
-        )}
-      </main>
-      <footer>
-        Assessments are snapshots. Refresh a monitor to see a new assessment.
-      </footer>
+        <nav className="console-nav" aria-label="Console">
+          <a
+            className={
+              'nav-item' + (page.kind !== 'missing' ? ' nav-item-active' : '')
+            }
+            href="/monitors"
+            aria-current={monitorsCurrent}
+            onClick={(event) => {
+              if (
+                !event.ctrlKey &&
+                !event.metaKey &&
+                !event.shiftKey &&
+                !event.altKey
+              ) {
+                event.preventDefault();
+                navigate('/monitors');
+              }
+            }}
+          >
+            Monitors
+          </a>
+          <a
+            className="nav-item"
+            href="/monitors#create-monitor"
+            onClick={(event) => {
+              if (
+                !event.ctrlKey &&
+                !event.metaKey &&
+                !event.shiftKey &&
+                !event.altKey
+              ) {
+                event.preventDefault();
+                navigate('/monitors');
+                focusCreateForm();
+              }
+            }}
+          >
+            New monitor
+          </a>
+        </nav>
+        <p className="workspace-label">Local workspace</p>
+      </aside>
+      <div className="console-body">
+        <main id="main">
+          {page.kind === 'list' ? (
+            <MonitorsPage client={client} onNavigate={navigate} />
+          ) : page.kind === 'detail' ? (
+            <MonitorDetailPage
+              key={page.id}
+              id={page.id}
+              client={client}
+              onDeleted={() => navigate('/monitors')}
+            />
+          ) : (
+            <section className="panel">
+              <h1 tabIndex={-1}>Page not found</h1>
+              <p>Return to the monitors list to open a monitor.</p>
+            </section>
+          )}
+        </main>
+        <footer>
+          Assessments are snapshots. Refresh a monitor to see a new assessment.
+        </footer>
+      </div>
     </div>
   );
 }

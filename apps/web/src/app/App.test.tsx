@@ -62,10 +62,26 @@ it('reacts to native back and forward route events', async () => {
   ).toBeInTheDocument();
   window.history.back();
   expect(
-    await screen.findByRole('heading', { name: 'Create monitor' }),
+    await screen.findByRole('heading', { name: 'Monitors' }),
   ).toBeInTheDocument();
   window.history.forward();
   expect(
     await screen.findByRole('heading', { name: 'Monitor detail' }),
   ).toBeInTheDocument();
+});
+it('marks the Monitors console navigation as current on the list', async () => {
+  window.history.replaceState(null, '', '/monitors');
+  render(<App client={client} />);
+  const nav = screen.getByRole('navigation', { name: 'Console' });
+  expect(nav).toContainElement(screen.getByRole('link', { name: 'Monitors' }));
+  expect(screen.getByRole('link', { name: 'Monitors' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  expect(screen.getByRole('link', { name: 'New monitor' })).toHaveAttribute(
+    'href',
+    '/monitors#create-monitor',
+  );
+  await userEvent.click(screen.getByRole('link', { name: 'New monitor' }));
+  expect(await screen.findByLabelText('Target URL')).toHaveFocus();
 });
