@@ -30,7 +30,7 @@ describe('HTTP transport', () => {
       expect.objectContaining({
         cache: 'no-store',
         redirect: 'error',
-        credentials: 'omit',
+        credentials: 'same-origin',
         signal: expect.any(AbortSignal),
       }),
     );

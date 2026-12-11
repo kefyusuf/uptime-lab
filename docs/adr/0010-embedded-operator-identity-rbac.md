@@ -85,6 +85,14 @@ Costs:
 - browser session support in the gateway (cookie forwarding) is required
   before the login UI can replace token injection.
 
+## Implementation note (web login UI)
+
+The browser login/session UI landed subsequently: the gateway no longer
+injects the shared machine token for browser traffic, fetches send cookies
+same-origin, and the app guards routes behind `GET /auth/me` resolution
+with a `/login` page and sidebar identity block. The machine bearer remains
+for scripts and CI direct-API calls.
+
 ## Related Documentation
 
 - [ADR-0005 — Dedicated authenticated internal listener](0005-internal-listener-authentication.md)

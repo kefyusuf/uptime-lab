@@ -14,6 +14,15 @@ const client: MonitorClient = {
     kind: 'success',
     data: { items: [], nextCursor: null },
   }),
+  login: vi.fn().mockResolvedValue({
+    kind: 'success',
+    data: { id, username: 'operator1', role: 'operator' },
+  }),
+  logout: vi.fn().mockResolvedValue({ kind: 'success', data: null }),
+  me: vi.fn().mockResolvedValue({
+    kind: 'success',
+    data: { id, username: 'operator1', role: 'operator' },
+  }),
   getSystemStatus: vi.fn(),
   listOpenIncidents: vi.fn(),
   getIncidents: vi.fn().mockResolvedValue({
@@ -47,7 +56,7 @@ it('supports keyboard creation and detail navigation', async () => {
   window.history.replaceState(null, '', '/');
   render(<App client={client} />);
   await userEvent.type(
-    screen.getByLabelText('Target URL'),
+    await screen.findByLabelText('Target URL'),
     'https://example.com/{Enter}',
   );
   expect(
@@ -60,7 +69,7 @@ it('reacts to native back and forward route events', async () => {
   window.history.pushState(null, '', '/monitors/' + id);
   render(<App client={client} />);
   expect(
-    screen.getByRole('heading', { name: 'Monitor detail' }),
+    await screen.findByRole('heading', { name: 'Monitor detail' }),
   ).toBeInTheDocument();
   window.history.back();
   expect(
@@ -98,4 +107,135 @@ it('marks the System console navigation as current on the system page', async ()
     await screen.findByRole('heading', { name: 'System' }),
   ).toBeInTheDocument();
   expect(document.title).toBe('System · uptime-lab');
+});
+it('redirects anonymous visitors to login and signs in from there', async () => {
+  let loggedIn = false;
+  const anonymousClient: MonitorClient = {
+    ...client,
+    me: vi.fn().mockImplementation(async () =>
+      loggedIn
+        ? {
+            kind: 'success',
+            data: { id, username: 'operator1', role: 'operator' as const },
+          }
+        : {
+            kind: 'error',
+            error: {
+              kind: 'http',
+              status: 401,
+              message: 'The credentials are invalid.',
+            } as never,
+          },
+    ),
+    login: vi.fn().mockImplementation(async () => {
+      loggedIn = true;
+      return {
+        kind: 'success',
+        data: { id, username: 'operator1', role: 'operator' as const },
+      };
+    }),
+  };
+  window.history.replaceState(null, '', '/monitors');
+  render(<App client={anonymousClient} />);
+  expect(
+    await screen.findByRole('heading', { name: 'Log in' }),
+  ).toBeInTheDocument();
+  expect(window.location.pathname).toBe('/login');
+
+  await userEvent.type(screen.getByLabelText('Username'), 'operator1');
+  await userEvent.type(
+    screen.getByLabelText('Password'),
+    'correct-horse-battery',
+  );
+  await userEvent.click(screen.getByRole('button', { name: 'Log in' }));
+  expect(
+    await screen.findByRole('heading', { name: 'Monitors' }),
+  ).toBeInTheDocument();
+  expect(window.location.pathname).toBe('/monitors');
+  expect(screen.getByTestId('session-username')).toHaveTextContent('operator1');
+});
+
+it('shows a generic login error without leaving the login page', async () => {
+  const failingClient: MonitorClient = {
+    ...client,
+    me: vi.fn().mockResolvedValue({
+      kind: 'error',
+      error: {
+        kind: 'http',
+        status: 401,
+        message: 'The credentials are invalid.',
+      },
+    }),
+    login: vi.fn().mockResolvedValue({
+      kind: 'error',
+      error: {
+        kind: 'http',
+        status: 401,
+        message: 'Invalid username or password.',
+      },
+    }),
+  };
+  window.history.replaceState(null, '', '/login');
+  render(<App client={failingClient} />);
+  await screen.findByRole('heading', { name: 'Log in' });
+  await userEvent.type(screen.getByLabelText('Username'), 'operator1');
+  await userEvent.type(screen.getByLabelText('Password'), 'wrong-password');
+  await userEvent.click(screen.getByRole('button', { name: 'Log in' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Invalid username or password.',
+  );
+  expect(window.location.pathname).toBe('/login');
+});
+
+it('logs out back to the login page', async () => {
+  let loggedOut = false;
+  const sessionClient: MonitorClient = {
+    ...client,
+    me: vi.fn().mockImplementation(async () =>
+      loggedOut
+        ? {
+            kind: 'error',
+            error: {
+              kind: 'http',
+              status: 401,
+              message: 'The credentials are invalid.',
+            } as never,
+          }
+        : {
+            kind: 'success',
+            data: { id, username: 'operator1', role: 'operator' },
+          },
+    ),
+    logout: vi.fn().mockImplementation(async () => {
+      loggedOut = true;
+      return { kind: 'success', data: null };
+    }),
+  };
+  window.history.replaceState(null, '', '/monitors');
+  render(<App client={sessionClient} />);
+  await screen.findByRole('heading', { name: 'Monitors' });
+  await userEvent.click(screen.getByRole('button', { name: 'Log out' }));
+  expect(
+    await screen.findByRole('heading', { name: 'Log in' }),
+  ).toBeInTheDocument();
+  expect(window.location.pathname).toBe('/login');
+  expect(sessionClient.logout).toHaveBeenCalled();
+});
+
+it('hides creation controls from the viewer role', async () => {
+  const viewerClient: MonitorClient = {
+    ...client,
+    me: vi.fn().mockResolvedValue({
+      kind: 'success',
+      data: { id, username: 'viewer1', role: 'viewer' },
+    }),
+  };
+  window.history.replaceState(null, '', '/monitors');
+  render(<App client={viewerClient} />);
+  expect(
+    await screen.findByRole('heading', { name: 'Monitors' }),
+  ).toBeInTheDocument();
+  expect(screen.queryByLabelText('Target URL')).toBeNull();
+  expect(screen.getByText(/viewer role is read-only/)).toBeInTheDocument();
+  expect(screen.getByTestId('session-username')).toHaveTextContent('viewer1');
 });

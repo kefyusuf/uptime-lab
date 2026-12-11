@@ -38,6 +38,12 @@ export interface SystemStatus {
   apiVersion: string;
   schemaCompatibility: 'compatible' | 'incompatible';
 }
+export type SessionRole = 'admin' | 'operator' | 'viewer';
+export interface SessionUser {
+  id: string;
+  username: string;
+  role: SessionRole;
+}
 export interface MonitorScheduling {
   state: 'active' | 'paused';
 }
@@ -136,6 +142,13 @@ export interface MonitorClient {
     signal: AbortSignal,
   ): Promise<ReadResult<MonitorOpenIncidentPage>>;
   getSystemStatus(signal: AbortSignal): Promise<ReadResult<SystemStatus>>;
+  login(
+    username: string,
+    password: string,
+    signal: AbortSignal,
+  ): Promise<ReadResult<SessionUser>>;
+  logout(signal: AbortSignal): Promise<ReadResult<null>>;
+  me(signal: AbortSignal): Promise<ReadResult<SessionUser>>;
   listMonitors(
     input: { limit: number; cursor: string | null },
     signal: AbortSignal,

@@ -20,6 +20,9 @@ const resolvedIncident = {
 };
 function client(): MonitorClient {
   return {
+    login: vi.fn(),
+    logout: vi.fn(),
+    me: vi.fn(),
     getSystemStatus: vi.fn(),
     listOpenIncidents: vi.fn(),
     getIncidents: vi.fn().mockResolvedValue({

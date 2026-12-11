@@ -8,6 +8,7 @@ import type {
   MonitorIncidentPage,
   MonitorOpenIncident,
   MonitorOpenIncidentPage,
+  SessionUser,
   SystemStatus,
 } from './model';
 
@@ -309,5 +310,30 @@ export function decodeSystemStatus(value: unknown): SystemStatus {
     status: object.status,
     apiVersion: object.apiVersion,
     schemaCompatibility: object.schemaCompatibility,
+  };
+}
+
+export function decodeSessionUser(value: unknown): SessionUser {
+  const object = record(value, ['id', 'username', 'role']);
+  for (const key of ['id', 'username', 'role']) {
+    if (!Object.hasOwn(object, key)) return fail();
+  }
+  const id = uuid(object.id);
+  if (
+    typeof object.username !== 'string' ||
+    object.username.length === 0 ||
+    object.username.length > 64
+  )
+    return fail();
+  if (
+    object.role !== 'admin' &&
+    object.role !== 'operator' &&
+    object.role !== 'viewer'
+  )
+    return fail();
+  return {
+    id,
+    username: object.username,
+    role: object.role,
   };
 }

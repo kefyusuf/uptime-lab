@@ -1,15 +1,41 @@
-import { useEffect, useMemo, useSyncExternalStore } from 'react';
-import { createMonitorClient, type MonitorClient } from '../entities/monitor';
+import {
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type MouseEvent as ReactMouseEvent,
+} from 'react';
+import {
+  createMonitorClient,
+  type MonitorClient,
+  type SessionUser,
+} from '../entities/monitor';
 import { MonitorsPage } from '../pages/MonitorsPage';
 import { GlobalIncidentsPage } from '../pages/GlobalIncidentsPage';
 import { SystemPage } from '../pages/SystemPage';
 import { MonitorDetailPage } from '../pages/MonitorDetailPage';
+import { LoginPage } from '../pages/LoginPage';
 import { navigate, parsePage, subscribeNavigation } from './router';
 
 function focusCreateForm(): void {
   window.setTimeout(() => {
     document.getElementById('target-url')?.focus();
   }, 0);
+}
+
+type SessionState =
+  | { kind: 'loading' }
+  | { kind: 'anonymous' }
+  | { kind: 'authenticated'; user: SessionUser };
+
+const roleLabels: Record<SessionUser['role'], string> = {
+  admin: 'Admin',
+  operator: 'Operator',
+  viewer: 'Viewer',
+};
+
+function plainNavigate(event: ReactMouseEvent): boolean {
+  return !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
 }
 
 export function App({
@@ -33,16 +59,69 @@ export function App({
         ? 'Incidents · uptime-lab'
         : page.kind === 'system'
           ? 'System · uptime-lab'
-          : page.kind === 'detail'
-            ? 'Monitor detail · uptime-lab'
-            : 'Page not found · uptime-lab';
+          : page.kind === 'login'
+            ? 'Log in · uptime-lab'
+            : page.kind === 'detail'
+              ? 'Monitor detail · uptime-lab'
+              : 'Page not found · uptime-lab';
+
+  const [session, setSession] = useState<SessionState>({ kind: 'loading' });
+
+  // Resolve (and on every navigation revalidate) the browser session. An
+  // expired session therefore bounces back to the login page on the next
+  // navigation instead of stranding the operator on stale error panels.
+  useEffect(() => {
+    const controller = new AbortController();
+    let cancelled = false;
+    void client
+      .me(controller.signal)
+      .then((result) => {
+        if (cancelled) return;
+        setSession(
+          result.kind === 'success'
+            ? { kind: 'authenticated', user: result.data }
+            : { kind: 'anonymous' },
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setSession({ kind: 'anonymous' });
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [client, pageKey]);
+
+  useEffect(() => {
+    if (session.kind === 'anonymous' && page.kind !== 'login') {
+      navigate('/login');
+    } else if (session.kind === 'authenticated' && page.kind === 'login') {
+      navigate('/monitors');
+    }
+  }, [page.kind, session.kind]);
+
   useEffect(() => {
     document.title = title;
     document.querySelector<HTMLElement>('#main h1')?.focus();
   }, [pageKey, title]);
+
+  async function logout() {
+    const controller = new AbortController();
+    try {
+      await client.logout(controller.signal);
+    } catch {
+      // Local sign-out state wins either way; the server session is
+      // best-effort revoked and the cookie cleared when reachable.
+    }
+    setSession({ kind: 'anonymous' });
+    navigate('/login');
+  }
+
   const monitorsCurrent = page.kind === 'list' ? 'page' : undefined;
   const incidentsCurrent = page.kind === 'incidents' ? 'page' : undefined;
   const systemCurrent = page.kind === 'system' ? 'page' : undefined;
+  const user = session.kind === 'authenticated' ? session.user : null;
+
   return (
     <div className="shell console-shell">
       <a className="skip-link" href="#main">
@@ -53,12 +132,7 @@ export function App({
           className="brand"
           href="/monitors"
           onClick={(event) => {
-            if (
-              !event.ctrlKey &&
-              !event.metaKey &&
-              !event.shiftKey &&
-              !event.altKey
-            ) {
+            if (plainNavigate(event)) {
               event.preventDefault();
               navigate('/monitors');
             }
@@ -72,17 +146,15 @@ export function App({
         <nav className="console-nav" aria-label="Console">
           <a
             className={
-              'nav-item' + (page.kind !== 'missing' ? ' nav-item-active' : '')
+              'nav-item' +
+              (page.kind === 'list' || page.kind === 'detail'
+                ? ' nav-item-active'
+                : '')
             }
             href="/monitors"
             aria-current={monitorsCurrent}
             onClick={(event) => {
-              if (
-                !event.ctrlKey &&
-                !event.metaKey &&
-                !event.shiftKey &&
-                !event.altKey
-              ) {
+              if (plainNavigate(event)) {
                 event.preventDefault();
                 navigate('/monitors');
               }
@@ -94,12 +166,7 @@ export function App({
             className="nav-item"
             href="/monitors#create-monitor"
             onClick={(event) => {
-              if (
-                !event.ctrlKey &&
-                !event.metaKey &&
-                !event.shiftKey &&
-                !event.altKey
-              ) {
+              if (plainNavigate(event)) {
                 event.preventDefault();
                 navigate('/monitors');
                 focusCreateForm();
@@ -115,12 +182,7 @@ export function App({
             href="/incidents"
             aria-current={incidentsCurrent}
             onClick={(event) => {
-              if (
-                !event.ctrlKey &&
-                !event.metaKey &&
-                !event.shiftKey &&
-                !event.altKey
-              ) {
+              if (plainNavigate(event)) {
                 event.preventDefault();
                 navigate('/incidents');
               }
@@ -135,12 +197,7 @@ export function App({
             href="/system"
             aria-current={systemCurrent}
             onClick={(event) => {
-              if (
-                !event.ctrlKey &&
-                !event.metaKey &&
-                !event.shiftKey &&
-                !event.altKey
-              ) {
+              if (plainNavigate(event)) {
                 event.preventDefault();
                 navigate('/system');
               }
@@ -149,12 +206,34 @@ export function App({
             System
           </a>
         </nav>
+        {user && (
+          <div className="session-block">
+            <span data-testid="session-username">{user.username}</span>
+            <span className="session-role">{roleLabels[user.role]}</span>
+            <button type="button" onClick={() => void logout()}>
+              Log out
+            </button>
+          </div>
+        )}
         <p className="workspace-label">Local workspace</p>
       </aside>
       <div className="console-body">
         <main id="main">
-          {page.kind === 'list' ? (
-            <MonitorsPage client={client} onNavigate={navigate} />
+          {session.kind === 'loading' ? (
+            <p role="status">Checking session…</p>
+          ) : page.kind === 'login' || session.kind === 'anonymous' ? (
+            <LoginPage
+              client={client}
+              onAuthenticated={(nextUser) =>
+                setSession({ kind: 'authenticated', user: nextUser })
+              }
+            />
+          ) : page.kind === 'list' ? (
+            <MonitorsPage
+              client={client}
+              onNavigate={navigate}
+              role={user?.role}
+            />
           ) : page.kind === 'incidents' ? (
             <GlobalIncidentsPage client={client} onNavigate={navigate} />
           ) : page.kind === 'system' ? (
@@ -164,6 +243,7 @@ export function App({
               key={page.id}
               id={page.id}
               client={client}
+              role={user?.role}
               onDeleted={() => navigate('/monitors')}
             />
           ) : (

@@ -86,9 +86,6 @@ export function forwardApi(
       Accept: 'application/json',
       'X-Request-Id': gatewayRequestId(req),
       ...(sessionCookieHeader(req) ? { Cookie: sessionCookieHeader(req) } : {}),
-      ...(config.publicApiToken
-        ? { Authorization: 'Bearer ' + config.publicApiToken }
-        : {}),
       ...(route.method === 'POST' ||
       route.method === 'PUT' ||
       route.method === 'PATCH'

@@ -1,14 +1,17 @@
-import type { MonitorClient } from '../entities/monitor';
+import type { MonitorClient, SessionRole } from '../entities/monitor';
 import { useRef, useState, type FormEvent } from 'react';
 import { CreateMonitorForm } from '../features/create-monitor';
 import { MonitorInventory } from '../features/monitor-inventory';
 export function MonitorsPage({
   client,
   onNavigate,
+  role,
 }: {
   client: MonitorClient;
   onNavigate: (path: string) => void;
+  role?: SessionRole;
 }) {
+  const readOnly = role === 'viewer';
   const [id, setId] = useState(''),
     [error, setError] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -36,10 +39,17 @@ export function MonitorsPage({
           start watching a target.
         </p>
         <h2>Create monitor</h2>
-        <CreateMonitorForm
-          client={client}
-          onCreated={(monitor) => onNavigate('/monitors/' + monitor.id)}
-        />
+        {readOnly ? (
+          <p role="note" className="field-help">
+            Your viewer role is read-only. Creating and changing monitors
+            requires the operator role.
+          </p>
+        ) : (
+          <CreateMonitorForm
+            client={client}
+            onCreated={(monitor) => onNavigate('/monitors/' + monitor.id)}
+          />
+        )}
       </section>
       <aside className="panel secondary">
         <h2>Return to a monitor</h2>

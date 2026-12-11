@@ -28,9 +28,25 @@ const confirmationStages: Record<
     reason: 'successful_response',
   },
 };
-test('built local monitor journey', async ({ page, request }) => {
+test('built local monitor journey', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
+  // The console is session-guarded: authenticate once per phase run with
+  // the Compose bootstrap admin and carry the session cookie in context.
+  const origin = `http://127.0.0.1:${process.env.UPTIME_LAB_WEB_PORT || '4173'}`;
+  const loginResponse = await page.request.post(`${origin}/api/auth/login`, {
+    data: { username: 'admin', password: 'uptime_lab_admin_local' },
+    headers: { Origin: origin },
+  });
+  expect(loginResponse.status()).toBe(200);
+  const setCookie = loginResponse.headers()['set-cookie'];
+  expect(setCookie).toContain('uptime_lab_session=');
+  const sessionValue = setCookie.split(';')[0].split('=')[1];
+  await page
+    .context()
+    .addCookies([
+      { name: 'uptime_lab_session', value: sessionValue, url: origin },
+    ]);
   if (process.env.WEB_BROWSER_PHASE === 'register') {
     await page.goto('/');
     await page.getByLabel('Target URL').fill(target);
@@ -90,19 +106,19 @@ test('built local monitor journey', async ({ page, request }) => {
         },
       ],
     ] as const) {
-      const response = await request.fetch(path, {
+      const response = await page.request.fetch(path, {
         method: path === '/api/monitors' ? 'POST' : 'GET',
         ...options,
       });
       expect(response.status()).toBe(status);
     }
-    const wrongHost = await request.get('/', {
+    const wrongHost = await page.request.get('/', {
       headers: { Host: 'foreign.invalid' },
     });
     expect(wrongHost.status()).toBe(403);
     const registeredIds = [id!];
     for (let index = 0; index < 20; index++) {
-      const response = await request.post('/api/monitors', {
+      const response = await page.request.post('/api/monitors', {
         headers: { Origin: new URL(page.url()).origin },
         data: { targetUrl: target },
       });
@@ -289,7 +305,7 @@ test('built local monitor journey', async ({ page, request }) => {
       await expect(
         page.locator('a[href="/monitors/' + deletionMonitorId + '"]'),
       ).toHaveCount(0);
-      const gatewayRead = await request.get(
+      const gatewayRead = await page.request.get(
         '/api/monitors/' + deletionMonitorId,
       );
       expect(gatewayRead.status()).toBe(404);
@@ -482,7 +498,7 @@ test('built local monitor journey', async ({ page, request }) => {
       const incidentId = await entry.getAttribute('data-incident-id');
       expect(incidentId).toMatch(/^[0-9a-f-]{36}$/);
       const readIncident = async () => {
-        const response = await request.get(
+        const response = await page.request.get(
           '/api/monitors/' + monitorId + '/incidents',
         );
         expect(response.status()).toBe(200);

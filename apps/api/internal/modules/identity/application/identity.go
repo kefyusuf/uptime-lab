@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/kefyusuf/uptime-lab/apps/api/internal/modules/identity/domain"
@@ -112,11 +113,57 @@ type Login struct {
 	users    ports.UserRepository
 	sessions ports.SessionRepository
 	now      clockFunc
+	// Bootstrap credentials (optional): when the user store is empty — the
+	// canonical startup order applies migrations after the API first boots,
+	// so startup bootstrap can miss — the first login attempt self-heals by
+	// creating the configured admin before verifying credentials.
+	bootstrapUsername string
+	bootstrapPassword string
 }
 
 // NewLogin constructs the login use case.
-func NewLogin(users ports.UserRepository, sessions ports.SessionRepository, now func() time.Time) Login {
-	return Login{users: users, sessions: sessions, now: now}
+func NewLogin(users ports.UserRepository, sessions ports.SessionRepository, now func() time.Time, bootstrapUsername, bootstrapPassword string) Login {
+	return Login{users: users, sessions: sessions, now: now, bootstrapUsername: bootstrapUsername, bootstrapPassword: bootstrapPassword}
+}
+
+func (useCase Login) maybeBootstrap(ctx context.Context) {
+	if useCase.bootstrapUsername == "" || useCase.bootstrapPassword == "" {
+		return
+	}
+	normalized, err := domain.Username(useCase.bootstrapUsername)
+	if err != nil {
+		return
+	}
+	count, err := useCase.users.CountUsers(ctx)
+	if err != nil || count > 0 {
+		return
+	}
+	hash, err := domain.HashPassword(useCase.bootstrapPassword)
+	if err != nil {
+		return
+	}
+	id, err := newRandomUserID()
+	if err != nil {
+		return
+	}
+	_ = useCase.users.CreateUser(ctx, ports.UserRecord{
+		ID:           id,
+		Username:     normalized,
+		PasswordHash: hash,
+		Role:         domain.RoleAdmin,
+		CreatedAt:    useCase.now(),
+	})
+}
+
+func newRandomUserID() (domain.UserID, error) {
+	raw := make([]byte, 16)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	raw[6] = raw[6]&0x0f | 0x70
+	raw[8] = raw[8]&0x3f | 0x80
+	return domain.ParseUserID(fmt.Sprintf(
+		"%x-%x-%x-%x-%x", raw[0:4], raw[4:6], raw[6:8], raw[8:10], raw[10:16]))
 }
 
 // Execute verifies credentials and creates a session.
@@ -129,10 +176,18 @@ func (useCase Login) Execute(ctx context.Context, username, password string) (Lo
 	record, err := useCase.users.GetUserByUsername(ctx, normalized)
 	if err != nil {
 		if errors.Is(err, ports.ErrUserNotFound) {
-			domain.VerifyPassword(password, domain.DummyPasswordHash)
-			return LoginResult{}, ErrInvalidCredentials
+			useCase.maybeBootstrap(ctx)
+			record, err = useCase.users.GetUserByUsername(ctx, normalized)
+			if errors.Is(err, ports.ErrUserNotFound) {
+				domain.VerifyPassword(password, domain.DummyPasswordHash)
+				return LoginResult{}, ErrInvalidCredentials
+			}
+			if err != nil {
+				return LoginResult{}, mapRepositoryError(err)
+			}
+		} else {
+			return LoginResult{}, mapRepositoryError(err)
 		}
-		return LoginResult{}, mapRepositoryError(err)
 	}
 	if record.Disabled {
 		domain.VerifyPassword(password, record.PasswordHash)

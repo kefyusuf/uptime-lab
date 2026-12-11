@@ -104,7 +104,7 @@ func run() int {
 	}
 
 	identityRepository := identitypostgres.NewRepository(pool)
-	identityModule := identitymodule.NewModule(identityRepository, identityRepository, productionClock, newUserID)
+	identityModule := identitymodule.NewModule(identityRepository, identityRepository, productionClock, newUserID, runtimeConfig.BootstrapAdminUsername, runtimeConfig.BootstrapAdminPassword)
 	if runtimeConfig.BootstrapAdminUsername != "" {
 		// Bootstrap is tolerant of the pre-migration startup window: the
 		// canonical flow starts the API before applying migrations, so a

@@ -22,10 +22,11 @@ type Module struct {
 }
 
 // NewModule composes the identity use cases from their inward-facing
-// dependencies.
-func NewModule(users ports.UserRepository, sessions ports.SessionRepository, now func() time.Time, newID func() (domain.UserID, error)) Module {
+// dependencies. Bootstrap credentials (possibly empty) let the first login
+// self-heal an empty user store created after the API first booted.
+func NewModule(users ports.UserRepository, sessions ports.SessionRepository, now func() time.Time, newID func() (domain.UserID, error), bootstrapUsername, bootstrapPassword string) Module {
 	return Module{
-		Login:           application.NewLogin(users, sessions, now),
+		Login:           application.NewLogin(users, sessions, now, bootstrapUsername, bootstrapPassword),
 		Logout:          application.NewLogout(sessions),
 		ValidateSession: application.NewValidateSession(sessions, now),
 		BootstrapAdmin:  application.NewBootstrapAdmin(users, now, newID),

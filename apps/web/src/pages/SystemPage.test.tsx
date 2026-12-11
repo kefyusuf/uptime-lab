@@ -10,6 +10,9 @@ function client(status: {
   schemaCompatibility: 'compatible' | 'incompatible';
 }): MonitorClient {
   return {
+    login: vi.fn(),
+    logout: vi.fn(),
+    me: vi.fn(),
     getSystemStatus: vi.fn().mockResolvedValue({
       kind: 'success',
       data: status,
