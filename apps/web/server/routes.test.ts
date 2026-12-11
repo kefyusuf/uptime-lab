@@ -365,6 +365,62 @@ it('systemStatusRouteForwarded', () => {
     status: 400,
   });
 });
+it('authAndAdminRoutesForwarded', () => {
+  expect(matchApiRoute('/api/auth/login', 'POST')).toEqual({
+    kind: 'forward',
+    method: 'POST',
+    path: '/auth/login',
+  });
+  expect(matchApiRoute('/api/auth/login', 'GET')).toEqual({
+    kind: 'reject',
+    status: 405,
+    allow: 'POST',
+  });
+  expect(matchApiRoute('/api/auth/logout', 'POST')).toEqual({
+    kind: 'forward',
+    method: 'POST',
+    path: '/auth/logout',
+  });
+  expect(matchApiRoute('/api/auth/me', 'GET')).toEqual({
+    kind: 'forward',
+    method: 'GET',
+    path: '/auth/me',
+  });
+  expect(matchApiRoute('/api/auth/me?x=1', 'GET')).toEqual({
+    kind: 'reject',
+    status: 400,
+  });
+  expect(matchApiRoute('/api/admin/users', 'GET')).toEqual({
+    kind: 'forward',
+    method: 'GET',
+    path: '/admin/users',
+  });
+  expect(matchApiRoute('/api/admin/users', 'DELETE')).toEqual({
+    kind: 'reject',
+    status: 405,
+    allow: 'GET, POST',
+  });
+  expect(matchApiRoute('/api/admin/users/abc-123/role', 'PATCH')).toEqual({
+    kind: 'forward',
+    method: 'PATCH',
+    path: '/admin/users/abc-123/role',
+  });
+  expect(matchApiRoute('/api/admin/users/abc-123/disabled', 'PATCH')).toEqual({
+    kind: 'forward',
+    method: 'PATCH',
+    path: '/admin/users/abc-123/disabled',
+  });
+  expect(matchApiRoute('/api/admin/users/abc-123', 'DELETE')).toEqual({
+    kind: 'forward',
+    method: 'DELETE',
+    path: '/admin/users/abc-123',
+  });
+  expect(matchApiRoute('/api/admin/users/abc-123', 'GET')).toEqual({
+    kind: 'reject',
+    status: 405,
+    allow: 'DELETE',
+  });
+});
 it('incidentsQueryValidated', () => {
   const cursor = 'A'.repeat(88);
   for (const bad of [

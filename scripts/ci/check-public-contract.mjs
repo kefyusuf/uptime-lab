@@ -82,8 +82,8 @@ function operationMethods(pathItem) {
 function assertOperationSecurity(operation, label) {
   assert(!own(operation, 'servers'), `${label} must not define servers`);
   assert(
-    isDeepStrictEqual(operation.security, [{ bearerAuth: [] }]),
-    `${label} security must require bearerAuth`,
+    isDeepStrictEqual(operation.security, [{ cookieAuth: [] }, { bearerAuth: [] }]),
+    `${label} security must require cookieAuth or bearerAuth`,
   );
 }
 
@@ -194,6 +194,9 @@ function validateLatestResultFixtures(repositoryRoot) {
       'open-incidents-page.json',
       'system-status-not-ready.json',
       'system-status-ready.json',
+      'auth-session-user.json',
+      'admin-user.json',
+      'admin-user-list.json',
       'monitor-target-edit-unknown.json',
       'monitor-target-edit-invalid.json',
       'monitor-history-empty.json',
@@ -266,9 +269,12 @@ export function validatePublicContract(document, repositoryRoot = '.') {
 
   assert(isObject(document.components), 'components must be an object');
   assert(isObject(document.components.securitySchemes), 'components.securitySchemes must be an object');
-  assertExactKeys(document.components.securitySchemes, ['bearerAuth'], 'components.securitySchemes');
+  assertExactKeys(document.components.securitySchemes, ['bearerAuth', 'cookieAuth'], 'components.securitySchemes');
   assert(document.components.securitySchemes.bearerAuth?.type === 'http', 'bearerAuth.type must be http');
   assert(document.components.securitySchemes.bearerAuth?.scheme === 'bearer', 'bearerAuth.scheme must be bearer');
+  assert(document.components.securitySchemes.cookieAuth?.type === 'apiKey', 'cookieAuth.type must be apiKey');
+  assert(document.components.securitySchemes.cookieAuth?.in === 'cookie', 'cookieAuth.in must be cookie');
+  assert(document.components.securitySchemes.cookieAuth?.name === 'uptime_lab_session', 'cookieAuth.name must be uptime_lab_session');
   assert(isObject(document.components.schemas), 'components.schemas must be an object');
   assertExactKeys(
     document.components.schemas,
@@ -287,6 +293,13 @@ export function validatePublicContract(document, repositoryRoot = '.') {
       'MonitorOpenIncident',
       'MonitorOpenIncidentsPage',
       'SystemStatus',
+      'LoginRequest',
+      'SessionUser',
+      'CreateUserRequest',
+      'SetUserRoleRequest',
+      'SetUserDisabledRequest',
+      'UserAdminView',
+      'UserListPage',
       'MonitorInventoryPage',
       'MonitorScheduling',
       'Problem',
@@ -300,7 +313,7 @@ export function validatePublicContract(document, repositoryRoot = '.') {
   const publicPaths = Object.keys(document.paths).filter((key) => key.startsWith('/'));
   assertExactSet(
     publicPaths,
-    ['/monitors', '/monitors/{monitorId}', '/monitors/{monitorId}/latest-result', '/monitors/{monitorId}/availability', '/monitors/{monitorId}/scheduling', '/monitors/{monitorId}/history', '/monitors/{monitorId}/incidents', '/incidents', '/system/status'],
+    ['/monitors', '/monitors/{monitorId}', '/monitors/{monitorId}/latest-result', '/monitors/{monitorId}/availability', '/monitors/{monitorId}/scheduling', '/monitors/{monitorId}/history', '/monitors/{monitorId}/incidents', '/incidents', '/system/status', '/auth/login', '/auth/logout', '/auth/me', '/admin/users', '/admin/users/{userId}/role', '/admin/users/{userId}/disabled', '/admin/users/{userId}'],
     'public path set',
   );
 
@@ -345,7 +358,7 @@ export function validatePublicContract(document, repositoryRoot = '.') {
 
   assertExactKeys(
     register.responses,
-    ['201', '400', '401', '413', '415', '422', '500'],
+    ['201', '400', '401', '403', '413', '415', '422', '500'],
     'POST /monitors responses',
   );
   assertResponseContent(
@@ -359,7 +372,7 @@ export function validatePublicContract(document, repositoryRoot = '.') {
   assert(own(register.responses['201'].headers, 'Location'), 'POST /monitors 201 must define Location header');
   const locationSchema = register.responses['201'].headers.Location?.schema;
   assertStringFormat(locationSchema, 'uri-reference', 'POST /monitors 201 Location schema');
-  assertProblemResponses(document, register, ['400', '401', '413', '415', '422', '500'], 'POST /monitors');
+  assertProblemResponses(document, register, ['400', '401', '403', '413', '415', '422', '500'], 'POST /monitors');
 
   assert(Array.isArray(getMonitor.parameters), 'GET /monitors/{monitorId} parameters must be an array');
   assert(getMonitor.parameters.length === 1, 'GET /monitors/{monitorId} must define exactly one parameter');
@@ -530,6 +543,7 @@ export function validatePublicContract(document, repositoryRoot = '.') {
   validateIncidents(document, repositoryRoot);
   validateOpenIncidents(document, repositoryRoot);
   validateSystemStatus(document, repositoryRoot);
+  validateIdentity(document, repositoryRoot);
 }
 
 function validateTargetEdit(document, repositoryRoot) {
@@ -547,9 +561,9 @@ function validateTargetEdit(document, repositoryRoot) {
   assert(isObject(operation.requestBody) && operation.requestBody.required === true, 'target edit requestBody must be required');
   assertExactKeys(operation.requestBody.content, ['application/json'], 'target edit request content');
   assertSchemaTarget(document, operation.requestBody.content['application/json'].schema, 'MonitorTargetEditRequest', 'target edit request schema');
-  assertExactKeys(operation.responses, ['200', '400', '401', '404', '413', '415', '422', '405', '500'], 'target edit responses');
+  assertExactKeys(operation.responses, ['200', '400', '401', '403', '404', '413', '415', '422', '405', '500'], 'target edit responses');
   assertResponseContent(document, operation.responses['200'], 'application/json', 'Monitor', 'target edit 200');
-  assertProblemResponses(document, operation, ['400', '401', '404', '413', '415', '422', '405', '500'], label);
+  assertProblemResponses(document, operation, ['400', '401', '403', '404', '413', '415', '422', '405', '500'], label);
     assertStringConst(operation.responses['405'].headers?.Allow?.schema, 'GET, PATCH, DELETE', 'target edit Allow');
   for (const response of Object.values(operation.responses)) {
     assertStringConst(response.headers?.['Cache-Control']?.schema, 'no-store', 'target edit Cache-Control');
@@ -648,6 +662,169 @@ function validateHistory(document, repositoryRoot) {
       assert(value.nextCursor === Buffer.from(payload).toString('base64url'), 'history continuation key must equal last included CheckRun');
     }
   }
+}
+
+function validateIdentity(document, repositoryRoot) {
+  const nonzeroUuid = (value) => typeof value === 'string'
+    && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)
+    && value !== '00000000-0000-0000-0000-0000-000000000000';
+  const cacheControlAll = (operation, label) => {
+    for (const [code, response] of Object.entries(operation.responses)) {
+      assertStringConst(response.headers?.['Cache-Control']?.schema, 'no-store', label + ' ' + code + ' Cache-Control');
+    }
+  };
+
+  const loginPath = document.paths['/auth/login'];
+  assert(isObject(loginPath), 'login path item must be an object');
+  assertExactSet(operationMethods(loginPath), ['post'], '/auth/login operations');
+  const login = loginPath.post;
+  assert(isObject(login) && login.operationId === 'login', 'login operationId must be login');
+  assert(own(login, 'security') && isDeepStrictEqual(login.security, []), 'login security must be explicitly empty');
+  assert(login['x-max-request-body-bytes'] === 4096, 'login body budget must be 4096');
+  assert(isObject(login.requestBody) && login.requestBody.required === true, 'login requestBody must exist');
+  assertSchemaTarget(document, login.requestBody.content['application/json'].schema, 'LoginRequest', 'login request schema');
+  assertExactKeys(login.responses, ['200', '400', '401', '405', '429', '500'], 'login responses');
+  assertResponseContent(document, login.responses['200'], 'application/json', 'SessionUser', 'login 200');
+  assertProblemResponses(document, login, ['400', '401', '405', '429', '500'], 'login');
+  assertStringConst(login.responses['405'].headers?.Allow?.schema, 'POST', 'login 405 Allow');
+  assert(login.responses['429'].headers?.['Retry-After']?.schema?.type === 'integer', 'login 429 must define Retry-After');
+  cacheControlAll(login, 'login');
+
+  const logoutPath = document.paths['/auth/logout'];
+  assert(isObject(logoutPath), 'logout path item must be an object');
+  assertExactSet(operationMethods(logoutPath), ['post'], '/auth/logout operations');
+  const logout = logoutPath.post;
+  assert(isObject(logout) && logout.operationId === 'logout', 'logout operationId must be logout');
+  assertOperationSecurity(logout, 'logout');
+  assertExactKeys(logout.responses, ['204', '401', '405', '500'], 'logout responses');
+  assert(!own(logout.responses['204'], 'content'), 'logout 204 content must be absent');
+  assertProblemResponses(document, logout, ['401', '405', '500'], 'logout');
+  assertStringConst(logout.responses['405'].headers?.Allow?.schema, 'POST', 'logout 405 Allow');
+  cacheControlAll(logout, 'logout');
+
+  const mePath = document.paths['/auth/me'];
+  assert(isObject(mePath), 'me path item must be an object');
+  assertExactSet(operationMethods(mePath), ['get'], '/auth/me operations');
+  const me = mePath.get;
+  assert(isObject(me) && me.operationId === 'getCurrentIdentity', 'me operationId must be getCurrentIdentity');
+  assertOperationSecurity(me, 'me');
+  assertExactKeys(me.responses, ['200', '401', '405', '500'], 'me responses');
+  assertResponseContent(document, me.responses['200'], 'application/json', 'SessionUser', 'me 200');
+  assertProblemResponses(document, me, ['401', '405', '500'], 'me');
+  assertStringConst(me.responses['405'].headers?.Allow?.schema, 'GET', 'me 405 Allow');
+  cacheControlAll(me, 'me');
+
+  const usersPath = document.paths['/admin/users'];
+  assert(isObject(usersPath), 'admin users path item must be an object');
+  assertExactSet(operationMethods(usersPath), ['get', 'post'], '/admin/users operations');
+  const listUsers = usersPath.get;
+  assert(isObject(listUsers) && listUsers.operationId === 'listUsers', 'listUsers operationId must be listUsers');
+  assertOperationSecurity(listUsers, 'list users');
+  assertExactKeys(listUsers.responses, ['200', '401', '403', '405', '500'], 'list users responses');
+  assertResponseContent(document, listUsers.responses['200'], 'application/json', 'UserListPage', 'list users 200');
+  assertProblemResponses(document, listUsers, ['401', '403', '405', '500'], 'list users');
+  assertStringConst(listUsers.responses['405'].headers?.Allow?.schema, 'GET, POST', 'list users 405 Allow');
+  cacheControlAll(listUsers, 'list users');
+  const createUser = usersPath.post;
+  assert(isObject(createUser) && createUser.operationId === 'createUser', 'createUser operationId must be createUser');
+  assertOperationSecurity(createUser, 'create user');
+  assert(createUser['x-max-request-body-bytes'] === 4096, 'create user body budget must be 4096');
+  assert(isObject(createUser.requestBody) && createUser.requestBody.required === true, 'create user requestBody must exist');
+  assertSchemaTarget(document, createUser.requestBody.content['application/json'].schema, 'CreateUserRequest', 'create user request schema');
+  assertExactKeys(createUser.responses, ['201', '400', '401', '403', '405', '409', '500'], 'create user responses');
+  assertResponseContent(document, createUser.responses['201'], 'application/json', 'UserAdminView', 'create user 201');
+  assertProblemResponses(document, createUser, ['400', '401', '403', '405', '409', '500'], 'create user');
+  assertStringConst(createUser.responses['405'].headers?.Allow?.schema, 'GET, POST', 'create user 405 Allow');
+  cacheControlAll(createUser, 'create user');
+
+  const assertUserIDParameter = (operation, label) => {
+    assert(Array.isArray(operation.parameters) && operation.parameters.length === 1, label + ' requires one parameter');
+    const parameter = operation.parameters[0];
+    assert(parameter.name === 'userId' && parameter.in === 'path' && parameter.required === true, label + ' userId must be a required path parameter');
+    assertStringFormat(parameter.schema, 'uuid', label + ' userId');
+  };
+  const rolePath = document.paths['/admin/users/{userId}/role'];
+  assert(isObject(rolePath), 'set role path item must be an object');
+  assertExactSet(operationMethods(rolePath), ['patch'], '/admin/users/{userId}/role operations');
+  const setRole = rolePath.patch;
+  assert(isObject(setRole) && setRole.operationId === 'setUserRole', 'setUserRole operationId must be setUserRole');
+  assertOperationSecurity(setRole, 'set user role');
+  assertUserIDParameter(setRole, 'set user role');
+  assertSchemaTarget(document, setRole.requestBody.content['application/json'].schema, 'SetUserRoleRequest', 'set user role request schema');
+  assertExactKeys(setRole.responses, ['200', '400', '401', '403', '404', '405', '409', '500'], 'set user role responses');
+  assertResponseContent(document, setRole.responses['200'], 'application/json', 'UserAdminView', 'set user role 200');
+  assertProblemResponses(document, setRole, ['400', '401', '403', '404', '405', '409', '500'], 'set user role');
+  assertStringConst(setRole.responses['405'].headers?.Allow?.schema, 'PATCH', 'set user role 405 Allow');
+  cacheControlAll(setRole, 'set user role');
+
+  const disabledPath = document.paths['/admin/users/{userId}/disabled'];
+  assert(isObject(disabledPath), 'set disabled path item must be an object');
+  assertExactSet(operationMethods(disabledPath), ['patch'], '/admin/users/{userId}/disabled operations');
+  const setDisabled = disabledPath.patch;
+  assert(isObject(setDisabled) && setDisabled.operationId === 'setUserDisabled', 'setUserDisabled operationId must be setUserDisabled');
+  assertOperationSecurity(setDisabled, 'set user disabled');
+  assertUserIDParameter(setDisabled, 'set user disabled');
+  assertSchemaTarget(document, setDisabled.requestBody.content['application/json'].schema, 'SetUserDisabledRequest', 'set user disabled request schema');
+  assertExactKeys(setDisabled.responses, ['200', '400', '401', '403', '404', '405', '409', '500'], 'set user disabled responses');
+  assertResponseContent(document, setDisabled.responses['200'], 'application/json', 'UserAdminView', 'set user disabled 200');
+  assertProblemResponses(document, setDisabled, ['400', '401', '403', '404', '405', '409', '500'], 'set user disabled');
+  assertStringConst(setDisabled.responses['405'].headers?.Allow?.schema, 'PATCH', 'set user disabled 405 Allow');
+  cacheControlAll(setDisabled, 'set user disabled');
+
+  const deletePath = document.paths['/admin/users/{userId}'];
+  assert(isObject(deletePath), 'delete user path item must be an object');
+  assertExactSet(operationMethods(deletePath), ['delete'], '/admin/users/{userId} operations');
+  const deleteUser = deletePath.delete;
+  assert(isObject(deleteUser) && deleteUser.operationId === 'deleteUser', 'deleteUser operationId must be deleteUser');
+  assertOperationSecurity(deleteUser, 'delete user');
+  assertUserIDParameter(deleteUser, 'delete user');
+  assertExactKeys(deleteUser.responses, ['204', '400', '401', '403', '404', '405', '409', '500'], 'delete user responses');
+  assert(!own(deleteUser.responses['204'], 'content'), 'delete user 204 content must be absent');
+  assertProblemResponses(document, deleteUser, ['400', '401', '403', '404', '405', '409', '500'], 'delete user');
+  assertStringConst(deleteUser.responses['405'].headers?.Allow?.schema, 'DELETE', 'delete user 405 Allow');
+  cacheControlAll(deleteUser, 'delete user');
+
+  const schemas = document.components.schemas;
+  assertObjectShape(schemas.LoginRequest, ['username', 'password'], ['username', 'password'], 'LoginRequest');
+  assert(schemas.LoginRequest.properties.username.type === 'string', 'LoginRequest.username must be string');
+  assertStringFormat(schemas.LoginRequest.properties.password, 'password', 'LoginRequest.password');
+  assertObjectShape(schemas.SessionUser, ['id', 'username', 'role'], ['id', 'username', 'role'], 'SessionUser');
+  assertStringFormat(schemas.SessionUser.properties.id, 'uuid', 'SessionUser.id');
+  assertStringEnum(schemas.SessionUser.properties.role, ['admin', 'operator', 'viewer'], 'SessionUser.role');
+  assertObjectShape(schemas.CreateUserRequest, ['username', 'password', 'role'], ['username', 'password', 'role'], 'CreateUserRequest');
+  assertStringFormat(schemas.CreateUserRequest.properties.password, 'password', 'CreateUserRequest.password');
+  assertStringEnum(schemas.CreateUserRequest.properties.role, ['admin', 'operator', 'viewer'], 'CreateUserRequest.role');
+  assertObjectShape(schemas.SetUserRoleRequest, ['role'], ['role'], 'SetUserRoleRequest');
+  assertStringEnum(schemas.SetUserRoleRequest.properties.role, ['admin', 'operator', 'viewer'], 'SetUserRoleRequest.role');
+  assertObjectShape(schemas.SetUserDisabledRequest, ['disabled'], ['disabled'], 'SetUserDisabledRequest');
+  assert(schemas.SetUserDisabledRequest.properties.disabled.type === 'boolean', 'SetUserDisabledRequest.disabled must be boolean');
+  assertObjectShape(schemas.UserAdminView, ['id', 'username', 'role', 'disabled', 'createdAt'], ['id', 'username', 'role', 'disabled', 'createdAt'], 'UserAdminView');
+  assertStringFormat(schemas.UserAdminView.properties.id, 'uuid', 'UserAdminView.id');
+  assertStringEnum(schemas.UserAdminView.properties.role, ['admin', 'operator', 'viewer'], 'UserAdminView.role');
+  assert(schemas.UserAdminView.properties.disabled.type === 'boolean', 'UserAdminView.disabled must be boolean');
+  assertStringFormat(schemas.UserAdminView.properties.createdAt, 'date-time', 'UserAdminView.createdAt');
+  assertObjectShape(schemas.UserListPage, ['items'], ['items'], 'UserListPage');
+  assertSchemaTarget(document, schemas.UserListPage.properties.items.items, 'UserAdminView', 'user list item');
+
+  const sessionUser = readJSONFixture(repositoryRoot, 'auth-session-user.json');
+  assertExactKeys(sessionUser, ['id', 'username', 'role'], 'session user fixture');
+  assert(nonzeroUuid(sessionUser.id), 'session user id must be a nonzero UUID');
+  assert(typeof sessionUser.username === 'string' && sessionUser.username.length > 0, 'session user username must be present');
+  assert(['admin', 'operator', 'viewer'].includes(sessionUser.role), 'session user role must be closed');
+
+  const assertAdminView = (value, label) => {
+    assertExactKeys(value, ['id', 'username', 'role', 'disabled', 'createdAt'], label);
+    assert(nonzeroUuid(value.id), label + ' id must be a nonzero UUID');
+    assert(['admin', 'operator', 'viewer'].includes(value.role), label + ' role must be closed');
+    assert(typeof value.disabled === 'boolean', label + ' disabled must be boolean');
+    assertFixtureString(value.createdAt, label + ' createdAt');
+    assertUTCTimestamp(value.createdAt, label + ' createdAt');
+  };
+  assertAdminView(readJSONFixture(repositoryRoot, 'admin-user.json'), 'admin user fixture');
+  const list = readJSONFixture(repositoryRoot, 'admin-user-list.json');
+  assertExactKeys(list, ['items'], 'user list fixture');
+  assert(Array.isArray(list.items) && list.items.length > 0, 'user list fixture items must be a non-empty array');
+  for (const item of list.items) assertAdminView(item, 'user list item fixture');
 }
 
 function validateSystemStatus(document, repositoryRoot) {
@@ -839,9 +1016,9 @@ function validateDeletion(document, repositoryRoot) {
   assert(parameter.name === 'monitorId' && parameter.in === 'path' && parameter.required === true, 'deletion MonitorID');
   assertStringFormat(parameter.schema, 'uuid', 'deletion MonitorID');
   assert(!own(operation, 'requestBody'), 'deletion must not accept a request body');
-  assertExactKeys(operation.responses, ['204', '400', '401', '404', '405', '500'], 'deletion responses');
+  assertExactKeys(operation.responses, ['204', '400', '401', '403', '404', '405', '500'], 'deletion responses');
   assert(!own(operation.responses['204'], 'content'), 'deletion 204 content must be absent');
-  assertProblemResponses(document, operation, ['400', '401', '404', '405', '500'], label);
+  assertProblemResponses(document, operation, ['400', '401', '403', '404', '405', '500'], label);
   assertStringConst(operation.responses['405'].headers?.Allow?.schema, 'GET, PATCH, DELETE', 'deletion Allow');
   for (const response of Object.values(operation.responses)) {
     assertStringConst(response.headers?.['Cache-Control']?.schema, 'no-store', 'deletion Cache-Control');
@@ -869,7 +1046,7 @@ function validateScheduling(document, repositoryRoot) {
     const parameter = operation.parameters[0];
     assert(parameter.name === 'monitorId' && parameter.in === 'path' && parameter.required === true, 'scheduling MonitorID');
     assertStringFormat(parameter.schema, 'uuid', 'scheduling MonitorID');
-    const errors = method === 'get' ? ['400', '401', '404', '405', '500'] : ['400', '401', '404', '405', '413', '415', '500'];
+    const errors = method === 'get' ? ['400', '401', '404', '405', '500'] : ['400', '401', '403', '404', '405', '413', '415', '500'];
     assertExactKeys(operation.responses, ['200', ...errors], 'scheduling responses');
     assertResponseContent(document, operation.responses['200'], 'application/json', 'MonitorScheduling', 'scheduling 200');
     assertProblemResponses(document, operation, errors, label);

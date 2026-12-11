@@ -32,6 +32,9 @@ func TestProviderMigratesMonitoringSchemaUpDownUp(t *testing.T) {
 	assertIncidentTablesExist(t, ctx, db, true)
 
 	if _, err := provider.Down(ctx); err != nil {
+		t.Fatalf("identity tables Down() error = %v", err)
+	}
+	if _, err := provider.Down(ctx); err != nil {
 		t.Fatalf("open incidents index Down() error = %v", err)
 	}
 	if _, err := provider.Down(ctx); err != nil {

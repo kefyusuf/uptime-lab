@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -9,12 +10,18 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 	"uuid"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
+	identitymodule "github.com/kefyusuf/uptime-lab/apps/api/internal/modules/identity"
+	identityhttp "github.com/kefyusuf/uptime-lab/apps/api/internal/modules/identity/adapters/http"
+	identitypostgres "github.com/kefyusuf/uptime-lab/apps/api/internal/modules/identity/adapters/postgres"
+	identityapp "github.com/kefyusuf/uptime-lab/apps/api/internal/modules/identity/application"
+	identitydomain "github.com/kefyusuf/uptime-lab/apps/api/internal/modules/identity/domain"
 	"github.com/kefyusuf/uptime-lab/apps/api/internal/modules/monitoring"
 	checkerhttp "github.com/kefyusuf/uptime-lab/apps/api/internal/modules/monitoring/adapters/checkerhttp"
 	monitoringhttp "github.com/kefyusuf/uptime-lab/apps/api/internal/modules/monitoring/adapters/http"
@@ -96,18 +103,51 @@ func run() int {
 		return 1
 	}
 
+	identityRepository := identitypostgres.NewRepository(pool)
+	identityModule := identitymodule.NewModule(identityRepository, identityRepository, productionClock, newUserID)
+	if runtimeConfig.BootstrapAdminUsername != "" {
+		// Bootstrap is tolerant of the pre-migration startup window: the
+		// canonical flow starts the API before applying migrations, so a
+		// missing identity schema must not kill the process. The failure is
+		// logged loudly and retried on the next startup; login stays
+		// fail-closed (no users can authenticate) until it succeeds.
+		created, err := identityModule.BootstrapAdmin.Execute(ctx, runtimeConfig.BootstrapAdminUsername, runtimeConfig.BootstrapAdminPassword)
+		if err != nil {
+			logger.Error(
+				"bootstrap admin failed; identity login unavailable until a restart succeeds",
+				"event", "identity_bootstrap_failed",
+				"error", err,
+			)
+		} else if created {
+			logger.Info("bootstrap admin created", "event", "identity_bootstrap_admin_created")
+		}
+	}
+	identityHandler := identityhttp.NewHandler(
+		identityModule.Login,
+		identityModule.Logout,
+		identityModule.CreateUser,
+		identityModule.ListUsers,
+		identityModule.SetUserRole,
+		identityModule.SetUserDisabled,
+		identityModule.DeleteUser,
+		productionClock,
+		runtimeConfig.SessionCookieSecure,
+	)
+	identityHandler.SetLogger(logger)
+	publicHandler = dispatchIdentity(publicHandler, identityHandler)
+
 	publicOptions := httpserver.Options{
-		Logger:      logger,
-		Metrics:     metrics,
-		RateLimit:   httpserver.NewRateLimiter(120, 60),
-		BearerToken: runtimeConfig.PublicAuthToken,
+		Logger:        logger,
+		Metrics:       metrics,
+		RateLimit:     httpserver.NewRateLimiter(120, 60),
+		Authenticator: requestAuthenticator(runtimeConfig.PublicAuthToken, identityModule.ValidateSession),
 	}
 	internalOptions := httpserver.Options{
-		Logger:      logger,
-		Metrics:     metrics,
-		RateLimit:   httpserver.NewRateLimiter(120, 60),
-		BearerToken: runtimeConfig.InternalAuthToken,
-		TLSConfig:   internalTLSConfig,
+		Logger:        logger,
+		Metrics:       metrics,
+		RateLimit:     httpserver.NewRateLimiter(120, 60),
+		Authenticator: machineAuthenticator(runtimeConfig.InternalAuthToken),
+		TLSConfig:     internalTLSConfig,
 	}
 	publicServer := httpserver.NewWithOptions(runtimeConfig.HTTPAddr, readiness, publicHandler, publicOptions)
 	internalServer := httpserver.NewWithOptions(
@@ -229,4 +269,61 @@ func newIncidentID() (domain.IncidentID, error) {
 
 func productionClock() time.Time {
 	return time.Now().UTC().Truncate(time.Microsecond)
+}
+
+func newUserID() (identitydomain.UserID, error) {
+	id := uuid.NewV7()
+	return identitydomain.ParseUserID(id.String())
+}
+
+// dispatchIdentity routes identity surfaces (/auth/*, /admin/users*) to the
+// identity adapter and everything else to the monitoring adapter. Both sit
+// behind the same platform authenticator on the public listener.
+func dispatchIdentity(monitoringHandler, identityHandler http.Handler) http.Handler {
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if strings.HasPrefix(request.URL.Path, "/auth/") || request.URL.Path == "/admin/users" || strings.HasPrefix(request.URL.Path, "/admin/users/") {
+			identityHandler.ServeHTTP(writer, request)
+			return
+		}
+		monitoringHandler.ServeHTTP(writer, request)
+	})
+}
+
+// machineAuthenticator resolves the shared bearer credential to an
+// admin-equivalent machine identity. An empty token disables authentication
+// (loopback-only guardrail, enforced by configuration).
+func machineAuthenticator(token string) httpserver.Authenticator {
+	if token == "" {
+		return nil
+	}
+	expected := []byte("Bearer " + token)
+	return func(request *http.Request) (identitydomain.Identity, bool) {
+		if subtle.ConstantTimeCompare([]byte(request.Header.Get("Authorization")), expected) != 1 {
+			return identitydomain.Identity{}, false
+		}
+		return identitydomain.Identity{UserID: "machine:shared-token", Username: "shared-token", Role: identitydomain.RoleAdmin}, true
+	}
+}
+
+// requestAuthenticator resolves browser sessions first (a presented cookie
+// must validate — no bearer fallback), then the shared machine bearer token.
+func requestAuthenticator(publicToken string, validate identityapp.ValidateSession) httpserver.Authenticator {
+	machine := machineAuthenticator(publicToken)
+	return func(request *http.Request) (identitydomain.Identity, bool) {
+		if cookie, err := request.Cookie(identitydomain.SessionCookieName); err == nil && cookie.Value != "" {
+			identity, err := validate.Execute(request.Context(), cookie.Value)
+			if err != nil {
+				return identitydomain.Identity{}, false
+			}
+			return identitydomain.Identity{
+				UserID:   identity.UserID().String(),
+				Username: identity.Username(),
+				Role:     identity.Role(),
+			}, true
+		}
+		if machine == nil {
+			return identitydomain.Identity{}, false
+		}
+		return machine(request)
+	}
 }

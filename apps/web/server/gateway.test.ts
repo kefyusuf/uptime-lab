@@ -646,6 +646,18 @@ describe('actual HTTP gateway', () => {
     expect(captured).toHaveLength(1);
     expect(captured[0].headers.authorization).toBe('Bearer ' + token);
   });
+  it('forwards only the session cookie upstream and Set-Cookie downstream', async () => {
+    responseHeaders['Set-Cookie'] =
+      'uptime_lab_session=opaque-token; HttpOnly; Path=/';
+    const result = await call('/api/auth/me', 'GET', {
+      Cookie: 'theme=dark; uptime_lab_session=opaque-token; tracking=1',
+    });
+    expect(captured).toHaveLength(1);
+    expect(captured[0].headers.cookie).toBe('uptime_lab_session=opaque-token');
+    expect(result.headers['set-cookie']).toEqual([
+      'uptime_lab_session=opaque-token; HttpOnly; Path=/',
+    ]);
+  });
   it('preserves204 and problem status with no-store', async () => {
     status = 204;
     body = '';

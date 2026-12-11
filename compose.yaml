@@ -47,6 +47,9 @@ services:
       UPTIME_LAB_INTERNAL_HTTP_ADDR: ":8081"
       UPTIME_LAB_INTERNAL_AUTH_TOKEN: ${UPTIME_LAB_INTERNAL_AUTH_TOKEN:-uptime_lab_internal_local}
       UPTIME_LAB_PUBLIC_AUTH_TOKEN: ${UPTIME_LAB_PUBLIC_AUTH_TOKEN:-uptime_lab_public_local_dev_token_32}
+      # First-admin bootstrap (only used while the users table is empty).
+      UPTIME_LAB_BOOTSTRAP_ADMIN_USERNAME: ${UPTIME_LAB_BOOTSTRAP_ADMIN_USERNAME:-admin}
+      UPTIME_LAB_BOOTSTRAP_ADMIN_PASSWORD: ${UPTIME_LAB_BOOTSTRAP_ADMIN_PASSWORD:-uptime_lab_admin_local}
       # Optional internal TLS/mTLS PEM files (mount via compose override).
       UPTIME_LAB_INTERNAL_TLS_CERT_FILE: ${UPTIME_LAB_INTERNAL_TLS_CERT_FILE:-}
       UPTIME_LAB_INTERNAL_TLS_KEY_FILE: ${UPTIME_LAB_INTERNAL_TLS_KEY_FILE:-}

@@ -16,19 +16,37 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	identitydomain "github.com/kefyusuf/uptime-lab/apps/api/internal/modules/identity/domain"
 )
 
 const testBearerToken = "0123456789abcdef0123456789abcdef0123"
 
-func TestBearerTokenGuardsProductAndMetricsButNotProbes(t *testing.T) {
+func testAuthenticator(request *http.Request) (identitydomain.Identity, bool) {
+	if request.Header.Get("Authorization") == "Bearer "+testBearerToken {
+		return identitydomain.Identity{UserID: "machine:test", Username: "shared-token", Role: identitydomain.RoleAdmin}, true
+	}
+	if cookie, err := request.Cookie("uptime_lab_session"); err == nil && cookie.Value == "viewer-session" {
+		return identitydomain.Identity{UserID: "018f22d3-1d6a-7cc0-a37b-46fc3fafdcb2", Username: "viewer1", Role: identitydomain.RoleViewer}, true
+	}
+	return identitydomain.Identity{}, false
+}
+
+func TestAuthenticatorGuardsProductAndMetricsButNotProbes(t *testing.T) {
 	calls := 0
-	product := http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+	product := http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		calls++
+		identity, ok := identitydomain.IdentityFromContext(request.Context())
+		if !ok {
+			t.Error("identity missing from request context")
+		} else if identity.Role != identitydomain.RoleAdmin {
+			t.Errorf("identity role = %q, want admin", identity.Role)
+		}
 		writer.WriteHeader(http.StatusOK)
 	})
 	server := NewWithOptions(":8080", nil, product, Options{
-		BearerToken: testBearerToken,
-		Metrics:     NewMetrics(),
+		Authenticator: testAuthenticator,
+		Metrics:       NewMetrics(),
 	})
 
 	cases := []struct {
@@ -74,7 +92,7 @@ func TestBearerTokenGuardsProductAndMetricsButNotProbes(t *testing.T) {
 	}
 }
 
-func TestBearerTokenUnsetPassesThrough(t *testing.T) {
+func TestAuthenticatorUnsetPassesThrough(t *testing.T) {
 	product := http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 		writer.WriteHeader(http.StatusAccepted)
 	})
@@ -82,6 +100,44 @@ func TestBearerTokenUnsetPassesThrough(t *testing.T) {
 	recorder := servePlatform(server, http.MethodPost, "/internal/checks/claim")
 	if recorder.Code != http.StatusAccepted {
 		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusAccepted)
+	}
+}
+
+func TestViewerRoleIsReadOnlyAndLoginIsExempt(t *testing.T) {
+	calls := 0
+	product := http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		calls++
+		writer.WriteHeader(http.StatusOK)
+	})
+	server := NewWithOptions(":8080", nil, product, Options{Authenticator: testAuthenticator})
+
+	viewerCookie := func(request *http.Request) {
+		request.AddCookie(&http.Cookie{Name: "uptime_lab_session", Value: "viewer-session"})
+	}
+
+	// Viewer mutations are rejected before dispatch.
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, "/monitors", nil)
+	viewerCookie(request)
+	server.httpServer.Handler.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusForbidden || calls != 0 {
+		t.Fatalf("viewer POST = %d calls=%d, want 403/0", recorder.Code, calls)
+	}
+
+	// Viewer reads pass through.
+	recorder = httptest.NewRecorder()
+	request = httptest.NewRequest(http.MethodGet, "/monitors", nil)
+	viewerCookie(request)
+	server.httpServer.Handler.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK || calls != 1 {
+		t.Fatalf("viewer GET = %d calls=%d, want 200/1", recorder.Code, calls)
+	}
+
+	// The login endpoint stays reachable without any identity.
+	recorder = httptest.NewRecorder()
+	server.httpServer.Handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/auth/login", nil))
+	if recorder.Code != http.StatusOK || calls != 2 {
+		t.Fatalf("anonymous login = %d calls=%d, want 200/2 (exempt)", recorder.Code, calls)
 	}
 }
 

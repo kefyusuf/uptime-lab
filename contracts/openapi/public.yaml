@@ -11,6 +11,7 @@ paths:
     get:
       operationId: listMonitors
       security:
+        - cookieAuth: []
         - bearerAuth: []
       summary: List registered monitors
       description: >
@@ -99,6 +100,7 @@ paths:
     post:
       operationId: registerMonitor
       security:
+        - cookieAuth: []
         - bearerAuth: []
       summary: Register a monitor
       description: >
@@ -112,6 +114,15 @@ paths:
             schema:
               $ref: '#/components/schemas/CreateMonitorRequest'
       responses:
+        '403':
+          description: The viewer role is read-only.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '401':
           description: Missing or invalid public API credentials.
           headers:
@@ -186,6 +197,7 @@ paths:
     get:
       operationId: getMonitor
       security:
+        - cookieAuth: []
         - bearerAuth: []
       summary: Get a monitor
       description: >
@@ -252,6 +264,7 @@ paths:
     delete:
       operationId: deleteMonitor
       security:
+        - cookieAuth: []
         - bearerAuth: []
       summary: Delete a monitor and all of its check evidence
       description: >
@@ -269,6 +282,15 @@ paths:
           required: true
           schema: { type: string, format: uuid }
       responses:
+        '403':
+          description: The viewer role is read-only.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '401':
           description: Missing or invalid public API credentials.
           headers:
@@ -326,6 +348,7 @@ paths:
     patch:
       operationId: editMonitorTarget
       security:
+        - cookieAuth: []
         - bearerAuth: []
       summary: Edit a monitor's target URL
       description: >
@@ -354,6 +377,15 @@ paths:
             schema:
               $ref: '#/components/schemas/MonitorTargetEditRequest'
       responses:
+        '403':
+          description: The viewer role is read-only.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '401':
           description: Missing or invalid public API credentials.
           headers:
@@ -443,6 +475,7 @@ paths:
     get:
       operationId: getLatestCheckResult
       security:
+        - cookieAuth: []
         - bearerAuth: []
       summary: Get the latest terminal check result
       description: >
@@ -525,6 +558,7 @@ paths:
     "get":
       "operationId": "getMonitorAvailability"
       "security":
+        - cookieAuth: []
         - bearerAuth: []
       "parameters":
         -
@@ -620,6 +654,7 @@ paths:
     get:
       operationId: getMonitorScheduling
       security:
+        - cookieAuth: []
         - bearerAuth: []
       summary: Read monitor scheduling state
       description: >
@@ -683,6 +718,7 @@ paths:
     put:
       operationId: setMonitorScheduling
       security:
+        - cookieAuth: []
         - bearerAuth: []
       summary: Set monitor scheduling state
       description: >
@@ -702,6 +738,15 @@ paths:
           application/json:
             schema: { $ref: '#/components/schemas/MonitorScheduling' }
       responses:
+        '403':
+          description: The viewer role is read-only.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '401':
           description: Missing or invalid public API credentials.
           headers:
@@ -744,6 +789,7 @@ paths:
     get:
       operationId: getMonitorHistory
       security:
+        - cookieAuth: []
         - bearerAuth: []
       summary: Read bounded terminal check-run history
       description: >
@@ -852,6 +898,7 @@ paths:
     get:
       operationId: getMonitorIncidents
       security:
+        - cookieAuth: []
         - bearerAuth: []
       summary: Read bounded durable incident history
       description: >
@@ -962,6 +1009,7 @@ paths:
     get:
       operationId: listOpenIncidents
       security:
+        - cookieAuth: []
         - bearerAuth: []
       summary: List currently open incidents across monitors
       description: >
@@ -1053,6 +1101,7 @@ paths:
     get:
       operationId: getSystemStatus
       security:
+        - cookieAuth: []
         - bearerAuth: []
       summary: Read operator-safe deployment status
       description: >
@@ -1112,12 +1161,637 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /auth/login:
+    post:
+      operationId: login
+      security: []
+      summary: Log in with username and password
+      description: >
+        Authenticates one operator and issues an opaque server-side session
+        as an HttpOnly cookie. Credential failures are generic (no user
+        enumeration). Repeated failures are throttled per username and
+        client address with HTTP 429.
+      x-max-request-body-bytes: 4096
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Authenticated operator identity; the session cookie is set on this response.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionUser'
+        '401':
+          description: Missing or invalid credentials.
+          headers:
+            WWW-Authenticate:
+              schema: { type: string, const: Bearer }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '400':
+          description: Malformed login request.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '429':
+          description: Too many failed login attempts. Try again later.
+          headers:
+            Retry-After:
+              schema: { type: integer }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: The server could not complete the request.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '405':
+          description: Unsupported method.
+          headers:
+            Allow:
+              schema: { type: string, const: 'POST' }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /auth/logout:
+    post:
+      operationId: logout
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      summary: Log out the current session
+      description: >
+        Terminates the presented session (if any) and clears the session
+        cookie. Idempotent: an absent or already terminated session still
+        returns 204.
+      responses:
+        '401':
+          description: Missing or invalid credentials.
+          headers:
+            WWW-Authenticate:
+              schema: { type: string, const: Bearer }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '204':
+          description: No content.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+        '500':
+          description: The server could not complete the request.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '405':
+          description: Unsupported method.
+          headers:
+            Allow:
+              schema: { type: string, const: 'POST' }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /auth/me:
+    get:
+      operationId: getCurrentIdentity
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      summary: Read the authenticated operator identity
+      description: >
+        Returns the identity resolved from the session cookie or machine
+        bearer credential. The shared machine credential resolves to an
+        admin-equivalent identity.
+      responses:
+        '401':
+          description: Missing or invalid credentials.
+          headers:
+            WWW-Authenticate:
+              schema: { type: string, const: Bearer }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '200':
+          description: Authenticated operator identity.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionUser'
+        '500':
+          description: The server could not complete the request.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '405':
+          description: Unsupported method.
+          headers:
+            Allow:
+              schema: { type: string, const: 'GET' }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /admin/users:
+    get:
+      operationId: listUsers
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      summary: List operator users (admin)
+      description: >
+        Lists every operator user. Requires the admin role; password hashes
+        are never included.
+      responses:
+        '401':
+          description: Missing or invalid credentials.
+          headers:
+            WWW-Authenticate:
+              schema: { type: string, const: Bearer }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: The admin role is required.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '200':
+          description: Every operator user.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserListPage'
+        '500':
+          description: The server could not complete the request.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '405':
+          description: Unsupported method.
+          headers:
+            Allow:
+              schema: { type: string, const: 'GET, POST' }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: createUser
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      summary: Create an operator user (admin)
+      description: >
+        Creates one operator user with a PBKDF2-hashed password. Requires
+        the admin role. Usernames are unique after normalization.
+      x-max-request-body-bytes: 4096
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUserRequest'
+      responses:
+        '401':
+          description: Missing or invalid credentials.
+          headers:
+            WWW-Authenticate:
+              schema: { type: string, const: Bearer }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: The admin role is required.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '201':
+          description: Created operator user.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserAdminView'
+        '400':
+          description: Invalid user request.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The username is already taken.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: The server could not complete the request.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '405':
+          description: Unsupported method.
+          headers:
+            Allow:
+              schema: { type: string, const: 'GET, POST' }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /admin/users/{userId}/role:
+    patch:
+      operationId: setUserRole
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      summary: Change a user role (admin)
+      description: >
+        Assigns one of viewer/operator/admin to an existing user. Requires
+        the admin role; demoting the last enabled admin is rejected with
+        HTTP 409.
+      x-max-request-body-bytes: 4096
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          description: Stable user UUID.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetUserRoleRequest'
+      responses:
+        '401':
+          description: Missing or invalid credentials.
+          headers:
+            WWW-Authenticate:
+              schema: { type: string, const: Bearer }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: The admin role is required.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '200':
+          description: Updated operator user.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserAdminView'
+        '400':
+          description: Invalid user request.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The user was not found.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The last enabled admin cannot be demoted.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: The server could not complete the request.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '405':
+          description: Unsupported method.
+          headers:
+            Allow:
+              schema: { type: string, const: 'PATCH' }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /admin/users/{userId}/disabled:
+    patch:
+      operationId: setUserDisabled
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      summary: Enable or disable a user (admin)
+      description: >
+        Enables or disables one operator user. Requires the admin role;
+        disabling the last enabled admin is rejected with HTTP 409.
+        Disabled users cannot log in and their sessions stop resolving.
+      x-max-request-body-bytes: 4096
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          description: Stable user UUID.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetUserDisabledRequest'
+      responses:
+        '401':
+          description: Missing or invalid credentials.
+          headers:
+            WWW-Authenticate:
+              schema: { type: string, const: Bearer }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: The admin role is required.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '200':
+          description: Updated operator user.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserAdminView'
+        '400':
+          description: Invalid user request.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The user was not found.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The last enabled admin cannot be disabled.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: The server could not complete the request.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '405':
+          description: Unsupported method.
+          headers:
+            Allow:
+              schema: { type: string, const: 'PATCH' }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /admin/users/{userId}:
+    delete:
+      operationId: deleteUser
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      summary: Delete an operator user (admin)
+      description: >
+        Deletes one operator user and their sessions. Requires the admin
+        role; self-deletion and deleting the last enabled admin are
+        rejected.
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          description: Stable user UUID.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '401':
+          description: Missing or invalid credentials.
+          headers:
+            WWW-Authenticate:
+              schema: { type: string, const: Bearer }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: The admin role is required.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '204':
+          description: No content.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+        '400':
+          description: Invalid user request.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The user was not found.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The last enabled admin cannot be deleted.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: The server could not complete the request.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '405':
+          description: Unsupported method.
+          headers:
+            Allow:
+              schema: { type: string, const: 'DELETE' }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       description: Single-operator bearer token configured outside the contract.
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: uptime_lab_session
+      description: Opaque operator session cookie issued by POST /auth/login.
   schemas:
     MonitorTargetEditRequest:
       type: object
@@ -1562,3 +2236,97 @@ components:
           type: string
           enum: [compatible, incompatible]
           description: Closed schema-compatibility verdict against the persisted database.
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          description: Operator username (case-insensitive, normalized server-side).
+        password:
+          type: string
+          format: password
+          description: Operator password.
+    SessionUser:
+      type: object
+      additionalProperties: false
+      required: [id, username, role]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Stable user UUID.
+        username:
+          type: string
+          description: Normalized operator username.
+        role:
+          type: string
+          enum: [admin, operator, viewer]
+          description: Assigned authorization role.
+    CreateUserRequest:
+      type: object
+      additionalProperties: false
+      required: [username, password, role]
+      properties:
+        username:
+          type: string
+          description: New operator username (normalized server-side).
+        password:
+          type: string
+          format: password
+          description: New operator password (12-128 bytes).
+        role:
+          type: string
+          enum: [admin, operator, viewer]
+          description: Assigned authorization role.
+    SetUserRoleRequest:
+      type: object
+      additionalProperties: false
+      required: [role]
+      properties:
+        role:
+          type: string
+          enum: [admin, operator, viewer]
+          description: New authorization role.
+    SetUserDisabledRequest:
+      type: object
+      additionalProperties: false
+      required: [disabled]
+      properties:
+        disabled:
+          type: boolean
+          description: Whether the user is disabled.
+    UserAdminView:
+      type: object
+      additionalProperties: false
+      required: [id, username, role, disabled, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Stable user UUID.
+        username:
+          type: string
+          description: Normalized operator username.
+        role:
+          type: string
+          enum: [admin, operator, viewer]
+          description: Assigned authorization role.
+        disabled:
+          type: boolean
+          description: Whether the user is disabled.
+        createdAt:
+          type: string
+          format: date-time
+          description: Persisted UTC creation instant.
+    UserListPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 10000
+          items:
+            $ref: '#/components/schemas/UserAdminView'

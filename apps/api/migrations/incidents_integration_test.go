@@ -22,6 +22,9 @@ func TestIncidentsMigrationUpDown(t *testing.T) {
 	assertIncidentTablesExist(t, ctx, db, true)
 
 	if _, err := provider.Down(ctx); err != nil {
+		t.Fatalf("identity tables Down() error = %v", err)
+	}
+	if _, err := provider.Down(ctx); err != nil {
 		t.Fatalf("open incidents index Down() error = %v", err)
 	}
 	if _, err := provider.Down(ctx); err != nil {
@@ -159,7 +162,7 @@ func TestIncidentsSchemaAndInvariants(t *testing.T) {
 	})
 }
 
-func TestIncidentsCompatibilityEightMigrationSet(t *testing.T) {
+func TestIncidentsCompatibilityNineMigrationSet(t *testing.T) {
 	db := openIntegrationDB(t)
 	resetMigrationState(t, db)
 	applyMigrationsUp(t, db)
@@ -169,7 +172,7 @@ func TestIncidentsCompatibilityEightMigrationSet(t *testing.T) {
 
 	checker := mustCompatibilityChecker(t, db)
 	if err := checker.Check(ctx); err != nil {
-		t.Fatalf("Check() error = %v, want nil for the eight-migration set", err)
+		t.Fatalf("Check() error = %v, want nil for the nine-migration set", err)
 	}
 
 	provider, err := NewProvider(db)
@@ -181,7 +184,7 @@ func TestIncidentsCompatibilityEightMigrationSet(t *testing.T) {
 		versions = append(versions, source.Version)
 	}
 	sort.Slice(versions, func(i, j int) bool { return versions[i] < versions[j] })
-	want := []int64{1, 2, 3, 4, 5, 6, 7, 8}
+	want := []int64{1, 2, 3, 4, 5, 6, 7, 8, 9}
 	if len(versions) != len(want) {
 		t.Fatalf("migration versions = %v, want %v", versions, want)
 	}

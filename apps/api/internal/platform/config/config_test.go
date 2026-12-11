@@ -32,7 +32,7 @@ func setValidPublicToken(t *testing.T) {
 }
 
 func TestLoadUsesApplicationDefaults(t *testing.T) {
-	unsetEnv(t, "UPTIME_LAB_HTTP_ADDR", "UPTIME_LAB_LOG_LEVEL", internalAddrEnv, publicTokenEnv, internalTLSCertEnv, internalTLSKeyEnv, internalTLSClientCAEnv)
+	unsetEnv(t, "UPTIME_LAB_HTTP_ADDR", "UPTIME_LAB_LOG_LEVEL", internalAddrEnv, publicTokenEnv, internalTLSCertEnv, internalTLSKeyEnv, internalTLSClientCAEnv, sessionCookieSecureEnv, bootstrapAdminUsernameEnv, bootstrapAdminPasswordEnv)
 	setValidInternalToken(t)
 	setValidPublicToken(t)
 
@@ -381,6 +381,71 @@ func writeSelfSignedPair(t *testing.T) (string, string) {
 		t.Fatal(err)
 	}
 	return certFile, keyFile
+}
+
+func TestLoadSessionCookieSecureParsing(t *testing.T) {
+	setValidInternalToken(t)
+	setValidPublicToken(t)
+	t.Setenv("UPTIME_LAB_HTTP_ADDR", ":8080")
+
+	for value, want := range map[string]bool{"": false, "false": false, "0": false, "true": true, "1": true, " TRUE ": true} {
+		t.Run("value="+value, func(t *testing.T) {
+			t.Setenv(sessionCookieSecureEnv, value)
+			got, err := Load()
+			if err != nil {
+				t.Fatalf("Load() error = %v", err)
+			}
+			if got.SessionCookieSecure != want {
+				t.Fatalf("SessionCookieSecure = %v, want %v", got.SessionCookieSecure, want)
+			}
+		})
+	}
+
+	t.Run("invalid value is rejected", func(t *testing.T) {
+		t.Setenv(sessionCookieSecureEnv, "yes")
+		if _, err := Load(); err == nil {
+			t.Fatal("Load() error = nil, want invalid session cookie secure error")
+		}
+	})
+}
+
+func TestLoadBootstrapAdminGuardrails(t *testing.T) {
+	setValidInternalToken(t)
+	setValidPublicToken(t)
+	t.Setenv("UPTIME_LAB_HTTP_ADDR", ":8080")
+
+	t.Run("username without password is rejected", func(t *testing.T) {
+		t.Setenv(bootstrapAdminUsernameEnv, "rootadmin")
+		unsetEnv(t, bootstrapAdminPasswordEnv)
+		if _, err := Load(); err == nil {
+			t.Fatal("Load() error = nil, want unpaired bootstrap error")
+		}
+	})
+
+	t.Run("short password is rejected", func(t *testing.T) {
+		unsetEnv(t, bootstrapAdminUsernameEnv)
+		t.Setenv(bootstrapAdminPasswordEnv, "short")
+		if _, err := Load(); err == nil {
+			t.Fatal("Load() error = nil, want short bootstrap password error")
+		}
+	})
+
+	t.Run("paired values load and never render", func(t *testing.T) {
+		t.Setenv(bootstrapAdminUsernameEnv, "rootadmin")
+		t.Setenv(bootstrapAdminPasswordEnv, "bootstrap-password-1")
+		got, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
+		}
+		if got.BootstrapAdminUsername != "rootadmin" || got.BootstrapAdminPassword != "bootstrap-password-1" {
+			t.Fatal("bootstrap values were not loaded")
+		}
+		for _, rendered := range []string{got.String(), fmt.Sprintf("%+v", got)} {
+			if strings.Contains(rendered, "bootstrap-password-1") {
+				t.Fatalf("rendered config leaked the bootstrap password: %q", rendered)
+			}
+		}
+	})
 }
 
 func unsetEnv(t *testing.T, names ...string) {
