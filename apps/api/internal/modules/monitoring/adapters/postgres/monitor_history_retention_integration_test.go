@@ -55,6 +55,22 @@ func claimForRetention(t *testing.T, repository *Repository, now time.Time, base
 	return err
 }
 
+// completeForRetention drives retention through the completion write path:
+// completing one pending run for the Monitor prunes that Monitor's terminal
+// window inside the completion transaction.
+func completeForRetention(
+	t *testing.T,
+	pool *pgxpool.Pool,
+	repository *Repository,
+	monitorID domain.MonitorID,
+	checkID domain.CheckID,
+	at time.Time,
+	result domain.CheckResult,
+) {
+	t.Helper()
+	completePendingOutcome(t, pool, repository, monitorID, checkID, incidentFixtureCandidateID(t, 900), at, result)
+}
+
 func TestRetentionConvergesToFiftyNewest(t *testing.T) {
 	pool := openIntegrationPool(t)
 	resetMonitors(t, pool)
@@ -66,9 +82,9 @@ func TestRetentionConvergesToFiftyNewest(t *testing.T) {
 	base := now.Add(-time.Hour)
 	ids := insertRetentionRows(t, pool, monitorID, 55, base)
 
-	if err := claimForRetention(t, repository, now, base); !errors.Is(err, ports.ErrNoDueCheck) {
-		t.Fatalf("ClaimDueCheck() error = %v, want ErrNoDueCheck", err)
-	}
+	// Retention runs inside CompleteCheck for this Monitor. Completing an
+	// older-than-window run prunes the five oldest rows and itself.
+	completeForRetention(t, pool, repository, monitorID, historyCheckID(t, 300), base.Add(-time.Minute), incidentFailureResult(t))
 
 	if got := countTerminalRows(t, pool, monitorID); got != 50 {
 		t.Fatalf("terminal rows after retention = %d, want 50", got)
@@ -101,7 +117,7 @@ func TestRetentionConvergesToFiftyNewest(t *testing.T) {
 	}
 }
 
-func TestRetentionPreservesPendingRows(t *testing.T) {
+func TestRetentionPrunesAfterCompletionKeepingNewest(t *testing.T) {
 	pool := openIntegrationPool(t)
 	resetMonitors(t, pool)
 	repository := NewRepository(pool)
@@ -114,23 +130,32 @@ func TestRetentionPreservesPendingRows(t *testing.T) {
 	pending := historyCheckID(t, 90)
 	insertPendingRun(t, pool, pending, monitorID, now.Add(-5*time.Second), now.Add(15*time.Second))
 
-	if err := claimForRetention(t, repository, now, base); !errors.Is(err, ports.ErrNoDueCheck) {
-		t.Fatalf("ClaimDueCheck() error = %v, want ErrNoDueCheck", err)
+	// Completing the pending run terminalizes it as the newest row; the
+	// retention prune inside the same transaction keeps it (rank 1) while
+	// removing the six oldest terminal rows. Pending rows are structurally
+	// immune: the prune only ranks completed_at IS NOT NULL rows.
+	if err := repository.CompleteCheck(context.Background(), ports.CompleteCheckInput{
+		CheckID:     pending,
+		CompletedAt: now,
+		Result:      incidentFailureResult(t),
+		IncidentID:  incidentFixtureCandidateID(t, 900),
+	}); err != nil {
+		t.Fatalf("CompleteCheck() error = %v", err)
 	}
 
 	if got := countTerminalRows(t, pool, monitorID); got != 50 {
 		t.Fatalf("terminal rows after retention = %d, want 50", got)
 	}
-	var pendingExists bool
+	var completedExists bool
 	if err := pool.QueryRow(
 		context.Background(),
-		"SELECT EXISTS (SELECT 1 FROM monitoring.check_runs WHERE id = $1::uuid AND completed_at IS NULL)",
+		"SELECT EXISTS (SELECT 1 FROM monitoring.check_runs WHERE id = $1::uuid AND completed_at IS NOT NULL)",
 		pending.String(),
-	).Scan(&pendingExists); err != nil {
-		t.Fatalf("query pending row: %v", err)
+	).Scan(&completedExists); err != nil {
+		t.Fatalf("query completed row: %v", err)
 	}
-	if !pendingExists {
-		t.Fatal("pending row did not survive retention")
+	if !completedExists {
+		t.Fatal("newest terminal row did not survive retention")
 	}
 }
 
@@ -147,9 +172,13 @@ func TestRetentionTerminalizesExpiredPendingThenRetains(t *testing.T) {
 	expired := historyCheckID(t, 91)
 	insertPendingRun(t, pool, expired, monitorID, now.Add(-40*time.Second), now.Add(-10*time.Second))
 
+	// Claim reconciliation terminalizes the expired pending run first; the
+	// following completion then prunes the window (its own older row is
+	// pruned first, leaving the reconciled row as the newest-kept row).
 	if err := claimForRetention(t, repository, now, base); !errors.Is(err, ports.ErrNoDueCheck) {
 		t.Fatalf("ClaimDueCheck() error = %v, want ErrNoDueCheck", err)
 	}
+	completeForRetention(t, pool, repository, monitorID, historyCheckID(t, 301), base.Add(-time.Minute), incidentFailureResult(t))
 
 	if got := countTerminalRows(t, pool, monitorID); got != 50 {
 		t.Fatalf("terminal rows after reconciliation and retention = %d, want 50", got)
@@ -197,9 +226,7 @@ func TestRetentionPartitionedByMonitor(t *testing.T) {
 		insertTerminalRun(t, pool, checkID, underCap, base.Add(-20*time.Second), base.Add(time.Duration(index)*time.Second), "timeout", nil, int64Ptr(1))
 	}
 
-	if err := claimForRetention(t, repository, now, base); !errors.Is(err, ports.ErrNoDueCheck) {
-		t.Fatalf("ClaimDueCheck() error = %v, want ErrNoDueCheck", err)
-	}
+	completeForRetention(t, pool, repository, overCap, historyCheckID(t, 302), base.Add(-time.Minute), incidentFailureResult(t))
 
 	if got := countTerminalRows(t, pool, overCap); got != 50 {
 		t.Fatalf("over-cap Monitor rows = %d, want 50", got)
@@ -222,9 +249,7 @@ func TestRetentionNeverRemovesLatestTerminalRow(t *testing.T) {
 	base := now.Add(-time.Hour)
 	insertRetentionRows(t, pool, monitorID, 50, base)
 
-	if err := claimForRetention(t, repository, now, base); !errors.Is(err, ports.ErrNoDueCheck) {
-		t.Fatalf("ClaimDueCheck() error = %v, want ErrNoDueCheck", err)
-	}
+	completeForRetention(t, pool, repository, monitorID, historyCheckID(t, 303), base.Add(-time.Minute), incidentFailureResult(t))
 
 	if got := countTerminalRows(t, pool, monitorID); got != 50 {
 		t.Fatalf("terminal rows = %d, want 50", got)
@@ -259,9 +284,7 @@ func TestRetentionTieBreaksEqualCompletionInstants(t *testing.T) {
 		insertTerminalRun(t, pool, checkID, monitorID, instant.Add(-time.Duration(index+1)*time.Minute), instant, "timeout", nil, int64Ptr(1))
 	}
 
-	if err := claimForRetention(t, repository, now, instant.Add(-time.Second)); !errors.Is(err, ports.ErrNoDueCheck) {
-		t.Fatalf("ClaimDueCheck() error = %v, want ErrNoDueCheck", err)
-	}
+	completeForRetention(t, pool, repository, monitorID, historyCheckID(t, 304), instant.Add(-time.Minute), incidentFailureResult(t))
 
 	if got := countTerminalRows(t, pool, monitorID); got != 50 {
 		t.Fatalf("terminal rows after retention = %d, want 50", got)
@@ -318,12 +341,12 @@ func TestRetentionRacingCompletionResolvesWithoutDeadlock(t *testing.T) {
 		t.Fatalf("park over-cap row lock: %v", err)
 	}
 
-	claims := make(chan error, 1)
-	go func() {
-		claims <- claimForRetention(t, repository, now, base)
-	}()
-	waitForTransactionLockWait(t, pool)
-
+	// Retention now runs inside CompleteCheck: completing a new pending run
+	// prunes this Monitor's window and blocks on the parked over-cap row
+	// until the holder releases it. Lock ordering (new row, incident fold,
+	// retention delete) must resolve without deadlock after release.
+	pending := historyCheckID(t, 305)
+	insertPendingRun(t, pool, pending, monitorID, base.Add(-2*time.Minute), base.Add(10*time.Minute))
 	result, buildErr := domain.NewCheckFailureResult(domain.CheckResultTimeout, 1)
 	if buildErr != nil {
 		t.Fatalf("build result: %v", buildErr)
@@ -331,9 +354,10 @@ func TestRetentionRacingCompletionResolvesWithoutDeadlock(t *testing.T) {
 	completions := make(chan error, 1)
 	go func() {
 		completions <- repository.CompleteCheck(context.Background(), ports.CompleteCheckInput{
-			CheckID:     parked,
-			CompletedAt: time.Now(),
+			CheckID:     pending,
+			CompletedAt: base.Add(-time.Minute),
 			Result:      result,
+			IncidentID:  incidentFixtureCandidateID(t, 900),
 		})
 	}()
 	waitForTransactionLockWait(t, pool)
@@ -343,18 +367,9 @@ func TestRetentionRacingCompletionResolvesWithoutDeadlock(t *testing.T) {
 	}
 
 	select {
-	case err := <-claims:
-		if !errors.Is(err, ports.ErrNoDueCheck) {
-			t.Fatalf("racing ClaimDueCheck() error = %v, want ErrNoDueCheck", err)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("racing ClaimDueCheck() did not finish after release")
-	}
-
-	select {
 	case err := <-completions:
-		if err != nil && !errors.Is(err, ports.ErrCheckRunNotFound) && !errors.Is(err, ports.ErrCheckRunConflict) {
-			t.Fatalf("racing CompleteCheck() error = %v, want nil, ErrCheckRunNotFound or ErrCheckRunConflict", err)
+		if err != nil {
+			t.Fatalf("racing CompleteCheck() error = %v, want nil", err)
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("racing CompleteCheck() did not finish after release")
@@ -386,15 +401,19 @@ func TestIncidentConfirmationUnboundedByRetention(t *testing.T) {
 	insertExecutionMonitor(t, pool, monitorID, "https://example.com/incident-unbounded", now.Add(-2*time.Hour))
 	base := now.Add(-time.Hour)
 	insertRetentionRows(t, pool, monitorID, 55, base)
-	// The first two confirming failures live only in the durable streak; their
-	// CheckRun evidence was never retained, so confirmation cannot depend on rows.
-	seedIncidentState(t, pool, monitorID, 2, 0)
-
-	if err := claimForRetention(t, repository, now, base); !errors.Is(err, ports.ErrNoDueCheck) {
-		t.Fatalf("ClaimDueCheck() error = %v, want ErrNoDueCheck", err)
-	}
+	completeForRetention(t, pool, repository, monitorID, historyCheckID(t, 306), base.Add(-time.Minute), incidentFailureResult(t))
 	if got := countTerminalRows(t, pool, monitorID); got != 50 {
 		t.Fatalf("terminal rows after retention = %d, want 50", got)
+	}
+	// The first two confirming failures live only in the durable streak; their
+	// CheckRun evidence was never retained, so confirmation cannot depend on rows.
+	// (Upsert because the retention completion above already created the state row.)
+	if _, err := pool.Exec(context.Background(),
+		`INSERT INTO monitoring.incident_state (monitor_id, failure_streak, success_streak, open_incident_id)
+		 VALUES ($1::uuid, 2, 0, NULL)
+		 ON CONFLICT (monitor_id) DO UPDATE SET failure_streak = 2, success_streak = 0, open_incident_id = NULL`,
+		monitorID.String()); err != nil {
+		t.Fatalf("seed incident state: %v", err)
 	}
 	assertIncidentState(t, pool, monitorID, 2, 0, nil)
 
@@ -433,9 +452,9 @@ func TestEvidenceLinkSetNullOnRetention(t *testing.T) {
 	assertIncidentState(t, pool, monitorID, 3, 0, &openCandidate)
 	insertRetentionRows(t, pool, monitorID, 55, base)
 
-	if err := claimForRetention(t, repository, now, base); !errors.Is(err, ports.ErrNoDueCheck) {
-		t.Fatalf("ClaimDueCheck() error = %v, want ErrNoDueCheck", err)
-	}
+	// Retention runs on completion; a success completion advances the fold
+	// to (0,1,open) while pruning the window (evidence row included).
+	completeForRetention(t, pool, repository, monitorID, historyCheckID(t, 307), base.Add(-time.Minute), incidentSuccessResult(t))
 	if got := countTerminalRows(t, pool, monitorID); got != 50 {
 		t.Fatalf("terminal rows after retention = %d, want 50", got)
 	}
@@ -451,7 +470,7 @@ func TestEvidenceLinkSetNullOnRetention(t *testing.T) {
 	if evidenceExists {
 		t.Fatal("opening evidence row survived retention; it is the oldest terminal row")
 	}
-	assertIncidentState(t, pool, monitorID, 3, 0, &openCandidate)
+	assertIncidentState(t, pool, monitorID, 0, 1, &openCandidate)
 	if got := countOpenIncidents(t, pool, monitorID); got != 1 {
 		t.Fatalf("open incidents after evidence retention = %d, want 1", got)
 	}

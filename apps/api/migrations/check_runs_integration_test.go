@@ -342,13 +342,19 @@ func assertCheckRunsIndexes(t *testing.T, ctx context.Context, db *sql.DB) {
 		"check_runs_pkey",
 		"check_runs_one_pending_per_monitor_idx",
 		"check_runs_latest_terminal_idx",
+		"check_runs_pending_deadline_idx",
 	} {
 		if _, ok := got[name]; !ok {
 			t.Fatalf("missing check_runs index %q; got %#v", name, got)
 		}
 	}
-	if len(got) != 3 {
-		t.Fatalf("check_runs index count = %d, want 3: %#v", len(got), got)
+	if len(got) != 4 {
+		t.Fatalf("check_runs index count = %d, want 4: %#v", len(got), got)
+	}
+	pendingDeadline := got["check_runs_pending_deadline_idx"]
+	if !strings.Contains(pendingDeadline, "(deadline_at)") ||
+		!strings.Contains(pendingDeadline, "(completed_at IS NULL)") {
+		t.Fatalf("pending deadline index definition = %q", pendingDeadline)
 	}
 
 	pending := got["check_runs_one_pending_per_monitor_idx"]
@@ -359,7 +365,7 @@ func assertCheckRunsIndexes(t *testing.T, ctx context.Context, db *sql.DB) {
 	}
 
 	latest := got["check_runs_latest_terminal_idx"]
-	if !strings.Contains(latest, "(monitor_id, completed_at DESC)") ||
+	if !strings.Contains(latest, "(monitor_id, completed_at DESC, id DESC)") ||
 		!strings.Contains(latest, "(completed_at IS NOT NULL)") {
 		t.Fatalf("latest terminal index definition = %q", latest)
 	}

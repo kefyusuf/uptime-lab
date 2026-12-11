@@ -22,6 +22,9 @@ func TestIncidentsMigrationUpDown(t *testing.T) {
 	assertIncidentTablesExist(t, ctx, db, true)
 
 	if _, err := provider.Down(ctx); err != nil {
+		t.Fatalf("index hardening Down() error = %v", err)
+	}
+	if _, err := provider.Down(ctx); err != nil {
 		t.Fatalf("target URL bound Down() error = %v", err)
 	}
 	if _, err := provider.Down(ctx); err != nil {
@@ -153,7 +156,7 @@ func TestIncidentsSchemaAndInvariants(t *testing.T) {
 	})
 }
 
-func TestIncidentsCompatibilitySixMigrationSet(t *testing.T) {
+func TestIncidentsCompatibilitySevenMigrationSet(t *testing.T) {
 	db := openIntegrationDB(t)
 	resetMigrationState(t, db)
 	applyMigrationsUp(t, db)
@@ -163,7 +166,7 @@ func TestIncidentsCompatibilitySixMigrationSet(t *testing.T) {
 
 	checker := mustCompatibilityChecker(t, db)
 	if err := checker.Check(ctx); err != nil {
-		t.Fatalf("Check() error = %v, want nil for the six-migration set", err)
+		t.Fatalf("Check() error = %v, want nil for the seven-migration set", err)
 	}
 
 	provider, err := NewProvider(db)
@@ -175,7 +178,7 @@ func TestIncidentsCompatibilitySixMigrationSet(t *testing.T) {
 		versions = append(versions, source.Version)
 	}
 	sort.Slice(versions, func(i, j int) bool { return versions[i] < versions[j] })
-	want := []int64{1, 2, 3, 4, 5, 6}
+	want := []int64{1, 2, 3, 4, 5, 6, 7}
 	if len(versions) != len(want) {
 		t.Fatalf("migration versions = %v, want %v", versions, want)
 	}
@@ -288,13 +291,21 @@ func assertMonitoringColumns(t *testing.T, table string, got, want []monitoringC
 func assertIncidentsIndexes(t *testing.T, ctx context.Context, db *sql.DB) {
 	t.Helper()
 	got := monitoringIndexes(t, ctx, db, "incidents")
-	for _, name := range []string{"incidents_pkey", "incidents_one_open_per_monitor_idx", "incidents_monitor_opened_idx"} {
+	for _, name := range []string{"incidents_pkey", "incidents_one_open_per_monitor_idx", "incidents_monitor_opened_idx", "incidents_opened_by_check_idx", "incidents_resolved_by_check_idx"} {
 		if _, ok := got[name]; !ok {
 			t.Fatalf("missing incidents index %q; got %#v", name, got)
 		}
 	}
-	if len(got) != 3 {
-		t.Fatalf("incidents index count = %d, want 3: %#v", len(got), got)
+	if len(got) != 5 {
+		t.Fatalf("incidents index count = %d, want 5: %#v", len(got), got)
+	}
+	openedBy := got["incidents_opened_by_check_idx"]
+	if !strings.Contains(openedBy, "(opened_by_check_id)") || !strings.Contains(openedBy, "(opened_by_check_id IS NOT NULL)") {
+		t.Fatalf("opened_by index definition = %q", openedBy)
+	}
+	resolvedBy := got["incidents_resolved_by_check_idx"]
+	if !strings.Contains(resolvedBy, "(resolved_by_check_id)") || !strings.Contains(resolvedBy, "(resolved_by_check_id IS NOT NULL)") {
+		t.Fatalf("resolved_by index definition = %q", resolvedBy)
 	}
 	oneOpen := got["incidents_one_open_per_monitor_idx"]
 	if !strings.Contains(oneOpen, "UNIQUE") || !strings.Contains(oneOpen, "(monitor_id)") || !strings.Contains(oneOpen, "(resolved_at IS NULL)") {

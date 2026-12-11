@@ -100,3 +100,28 @@ func (repository *Repository) RecentTerminalByMonitorID(
 	}
 	return records, nil
 }
+
+// HasOpenIncidentByMonitorID reports whether the Monitor has an unresolved
+// durable incident window (incident_state open pointer set).
+func (repository *Repository) HasOpenIncidentByMonitorID(ctx context.Context, monitorID domain.MonitorID) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	var open bool
+	err := repository.pool.QueryRow(
+		ctx,
+		`
+			SELECT EXISTS (
+				SELECT 1
+				FROM monitoring.incident_state
+				WHERE monitor_id = $1::uuid
+				  AND open_incident_id IS NOT NULL
+			)
+		`,
+		monitorID.String(),
+	).Scan(&open)
+	if err != nil {
+		return false, fmt.Errorf("read open incident state: %w", err)
+	}
+	return open, nil
+}

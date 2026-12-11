@@ -35,6 +35,10 @@ func (r availabilityHTTPRepository) RecentTerminalByMonitorID(context.Context, d
 	return r.recent, r.err
 }
 
+func (r availabilityHTTPRepository) HasOpenIncidentByMonitorID(context.Context, domain.MonitorID) (bool, error) {
+	return false, nil
+}
+
 type availabilityHTTPFailure struct{ err error }
 
 func (f availabilityHTTPFailure) Execute(context.Context, domain.MonitorID) (application.MonitorAvailability, error) {

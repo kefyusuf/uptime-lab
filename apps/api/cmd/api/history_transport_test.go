@@ -68,6 +68,10 @@ func (stub *latestRecordRepositoryStub) RecentTerminalByMonitorID(context.Contex
 	return nil, nil
 }
 
+func (stub *latestRecordRepositoryStub) HasOpenIncidentByMonitorID(context.Context, domain.MonitorID) (bool, error) {
+	return false, nil
+}
+
 func startHistoryTransportServer(t *testing.T, history *transportHistoryUseCase) string {
 	t.Helper()
 	public := monitoringhttp.NewHandlerWithHistory(nil, nil, nil, nil, nil, nil, nil, nil, history)

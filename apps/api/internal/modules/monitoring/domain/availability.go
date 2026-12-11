@@ -42,6 +42,18 @@ type Availability struct {
 func (a Availability) Status() AvailabilityStatus { return a.status }
 func (a Availability) Reason() AvailabilityReason { return a.reason }
 
+// WithOpenIncident aligns a sequence-derived assessment with durable
+// incident state: while an incident window is open the Monitor has not
+// recovered, so an "available" sequence verdict (which can result from a
+// bounded-window reset or an inconclusive boundary) is reported as
+// unavailable/recovering instead. Non-available assessments are unchanged.
+func (a Availability) WithOpenIncident(open bool) Availability {
+	if !open || a.status != AvailabilityAvailable {
+		return a
+	}
+	return Availability{AvailabilityUnavailable, AvailabilityRecovering}
+}
+
 // AvailabilityObservation contains only the terminal facts needed by the policy.
 type AvailabilityObservation struct {
 	Kind        CheckResultKind

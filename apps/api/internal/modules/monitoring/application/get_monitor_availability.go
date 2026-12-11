@@ -77,6 +77,13 @@ func (useCase GetMonitorAvailability) Execute(ctx context.Context, monitorID dom
 	if err != nil {
 		return MonitorAvailability{}, ErrAvailabilityEvaluation
 	}
+	if assessment.Status() == domain.AvailabilityAvailable {
+		openIncident, err := useCase.repository.HasOpenIncidentByMonitorID(ctx, monitorID)
+		if err != nil {
+			return MonitorAvailability{}, ErrPersistence
+		}
+		assessment = assessment.WithOpenIncident(openIncident)
+	}
 	return MonitorAvailability{assessment: assessment, evaluatedAt: evaluatedAt, evidence: evidence, hasEvidence: len(observations) > 0}, nil
 }
 

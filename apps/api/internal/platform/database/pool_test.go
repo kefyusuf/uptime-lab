@@ -32,6 +32,33 @@ func TestNewPoolDoesNotRequireDatabaseAvailabilityAtConstruction(t *testing.T) {
 	}
 }
 
+func TestNewPoolAppliesDeliberateBoundsAndTimeouts(t *testing.T) {
+	setPostgresEnv(t, "127.0.0.1", "1", "uptime_lab_test")
+
+	pool, err := NewPool(context.Background())
+	if err != nil {
+		t.Fatalf("NewPool() error = %v", err)
+	}
+	defer pool.Close()
+
+	config := pool.Config()
+	if config.MaxConns != 10 || config.MinConns != 1 {
+		t.Fatalf("pool conns min/max = %d/%d, want 1/10", config.MinConns, config.MaxConns)
+	}
+	if config.MaxConnLifetime != 30*time.Minute || config.MaxConnIdleTime != 5*time.Minute {
+		t.Fatalf("conn lifetime/idle = %v/%v, want 30m/5m", config.MaxConnLifetime, config.MaxConnIdleTime)
+	}
+	for key, want := range map[string]string{
+		"statement_timeout":                   "30s",
+		"lock_timeout":                        "10s",
+		"idle_in_transaction_session_timeout": "60s",
+	} {
+		if got := config.ConnConfig.RuntimeParams[key]; got != want {
+			t.Fatalf("RuntimeParams[%q] = %q, want %q", key, got, want)
+		}
+	}
+}
+
 func TestPoolCanBeClosedDuringShutdown(t *testing.T) {
 	setPostgresEnv(t, "127.0.0.1", "1", "uptime_lab_test")
 

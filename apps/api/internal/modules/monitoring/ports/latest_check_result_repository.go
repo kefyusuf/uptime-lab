@@ -24,4 +24,8 @@ type LatestCheckResultRecord struct {
 type LatestCheckResultRepository interface {
 	LatestTerminalByMonitorID(context.Context, domain.MonitorID) (LatestCheckResultRecord, error)
 	RecentTerminalByMonitorID(ctx context.Context, monitorID domain.MonitorID, limit int) ([]LatestCheckResultRecord, error)
+	// HasOpenIncidentByMonitorID reports durable incident state for the
+	// Monitor. Availability alignment consults it so a sequence-only
+	// "available" verdict cannot contradict an unresolved durable incident.
+	HasOpenIncidentByMonitorID(ctx context.Context, monitorID domain.MonitorID) (bool, error)
 }
