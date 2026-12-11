@@ -12,13 +12,16 @@ import (
 )
 
 type fakeLatestCheckResultRepository struct {
-	calls     int
-	gotID     domain.MonitorID
-	gotLimit  int
-	record    ports.LatestCheckResultRecord
-	err       error
-	recent    []ports.LatestCheckResultRecord
-	recentErr error
+	calls             int
+	gotID             domain.MonitorID
+	gotLimit          int
+	record            ports.LatestCheckResultRecord
+	err               error
+	recent            []ports.LatestCheckResultRecord
+	recentErr         error
+	openIncident      bool
+	openIncidentErr   error
+	openIncidentCalls int
 }
 
 func (repository *fakeLatestCheckResultRepository) LatestTerminalByMonitorID(
@@ -39,6 +42,14 @@ func (repository *fakeLatestCheckResultRepository) RecentTerminalByMonitorID(
 	repository.gotID = monitorID
 	repository.gotLimit = limit
 	return repository.recent, repository.recentErr
+}
+
+func (repository *fakeLatestCheckResultRepository) HasOpenIncidentByMonitorID(
+	_ context.Context,
+	_ domain.MonitorID,
+) (bool, error) {
+	repository.openIncidentCalls++
+	return repository.openIncident, repository.openIncidentErr
 }
 
 func TestGetLatestCheckResultReturnsHTTPResponseFact(t *testing.T) {

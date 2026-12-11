@@ -79,6 +79,10 @@ func (stub *latestCheckResultRepositoryStub) RecentTerminalByMonitorID(context.C
 	return nil, nil
 }
 
+func (stub *latestCheckResultRepositoryStub) HasOpenIncidentByMonitorID(context.Context, domain.MonitorID) (bool, error) {
+	return false, nil
+}
+
 func TestHandlerPostMonitorSuccess(t *testing.T) {
 	const rawTarget = "HTTP://Example.COM/health%20check?region=eu"
 	createdAt := time.Date(2026, time.September, 23, 12, 34, 56, 123456000, time.UTC)

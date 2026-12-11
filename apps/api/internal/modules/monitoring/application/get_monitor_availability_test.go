@@ -62,29 +62,37 @@ func availabilitySequence(t *testing.T, specs ...availabilitySpec) []ports.Lates
 func TestGetMonitorAvailabilityOutcomes(t *testing.T) {
 	id := mustMonitorID(t, "018f22d3-1d6a-7cc0-a37b-46fc3fafdcb2")
 	for _, tc := range []struct {
-		name   string
-		specs  []availabilitySpec
-		status domain.AvailabilityStatus
-		reason domain.AvailabilityReason
+		name         string
+		specs        []availabilitySpec
+		status       domain.AvailabilityStatus
+		reason       domain.AvailabilityReason
+		openIncident bool
 	}{
-		{"single success", []availabilitySpec{availOK}, domain.AvailabilityAvailable, domain.AvailabilitySuccessfulResponse},
-		{"single http failure awaits", []availabilitySpec{availHTTP500}, domain.AvailabilityUnknown, domain.AvailabilityAwaitingConfirmation},
-		{"single dns awaits", []availabilitySpec{availDNS}, domain.AvailabilityUnknown, domain.AvailabilityAwaitingConfirmation},
-		{"single timeout awaits", []availabilitySpec{availTimeout}, domain.AvailabilityUnknown, domain.AvailabilityAwaitingConfirmation},
-		{"single connect awaits", []availabilitySpec{availConnect}, domain.AvailabilityUnknown, domain.AvailabilityAwaitingConfirmation},
-		{"single tls awaits", []availabilitySpec{availTLS}, domain.AvailabilityUnknown, domain.AvailabilityAwaitingConfirmation},
-		{"single protocol awaits", []availabilitySpec{availProtocol}, domain.AvailabilityUnknown, domain.AvailabilityAwaitingConfirmation},
-		{"confirmed probe failure", []availabilitySpec{availDNS, availDNS, availDNS}, domain.AvailabilityUnavailable, domain.AvailabilityProbeFailure},
-		{"confirmed http failure", []availabilitySpec{availHTTP500, availHTTP500, availHTTP500}, domain.AvailabilityUnavailable, domain.AvailabilityUnexpectedHTTPStatus},
-		{"policy rejected", []availabilitySpec{availPolicy}, domain.AvailabilityUnknown, domain.AvailabilityPolicyRejected},
-		{"internal error", []availabilitySpec{availInternal}, domain.AvailabilityUnknown, domain.AvailabilityExecutionFailure},
-		{"worker timeout", []availabilitySpec{availWorker}, domain.AvailabilityUnknown, domain.AvailabilityExecutionFailure},
-		{"recovering after confirmed outage", []availabilitySpec{availOK, availDNS, availDNS, availDNS}, domain.AvailabilityUnavailable, domain.AvailabilityRecovering},
-		{"recovered after confirmed outage", []availabilitySpec{availOK, availOK, availDNS, availDNS, availDNS}, domain.AvailabilityAvailable, domain.AvailabilitySuccessfulResponse},
+		{"single success", []availabilitySpec{availOK}, domain.AvailabilityAvailable, domain.AvailabilitySuccessfulResponse, false},
+		{"single http failure awaits", []availabilitySpec{availHTTP500}, domain.AvailabilityUnknown, domain.AvailabilityAwaitingConfirmation, false},
+		{"single dns awaits", []availabilitySpec{availDNS}, domain.AvailabilityUnknown, domain.AvailabilityAwaitingConfirmation, false},
+		{"single timeout awaits", []availabilitySpec{availTimeout}, domain.AvailabilityUnknown, domain.AvailabilityAwaitingConfirmation, false},
+		{"single connect awaits", []availabilitySpec{availConnect}, domain.AvailabilityUnknown, domain.AvailabilityAwaitingConfirmation, false},
+		{"single tls awaits", []availabilitySpec{availTLS}, domain.AvailabilityUnknown, domain.AvailabilityAwaitingConfirmation, false},
+		{"single protocol awaits", []availabilitySpec{availProtocol}, domain.AvailabilityUnknown, domain.AvailabilityAwaitingConfirmation, false},
+		{"confirmed probe failure", []availabilitySpec{availDNS, availDNS, availDNS}, domain.AvailabilityUnavailable, domain.AvailabilityProbeFailure, false},
+		{"confirmed http failure", []availabilitySpec{availHTTP500, availHTTP500, availHTTP500}, domain.AvailabilityUnavailable, domain.AvailabilityUnexpectedHTTPStatus, false},
+		{"policy rejected", []availabilitySpec{availPolicy}, domain.AvailabilityUnknown, domain.AvailabilityPolicyRejected, false},
+		{"internal error", []availabilitySpec{availInternal}, domain.AvailabilityUnknown, domain.AvailabilityExecutionFailure, false},
+		{"worker timeout", []availabilitySpec{availWorker}, domain.AvailabilityUnknown, domain.AvailabilityExecutionFailure, false},
+		{"recovering after confirmed outage", []availabilitySpec{availOK, availDNS, availDNS, availDNS}, domain.AvailabilityUnavailable, domain.AvailabilityRecovering, false},
+		{"recovered after confirmed outage", []availabilitySpec{availOK, availOK, availDNS, availDNS, availDNS}, domain.AvailabilityAvailable, domain.AvailabilitySuccessfulResponse, false},
+		// Regression (#111): a durable open incident must not read as available
+		// when the bounded sequence resets at an inconclusive row.
+		{"open incident overrides available after inconclusive reset", []availabilitySpec{availOK, availWorker, availHTTP500, availHTTP500, availHTTP500}, domain.AvailabilityUnavailable, domain.AvailabilityRecovering, true},
+		// Regression (#111): the five-row window can hide the confirmed run
+		// behind an older success; the durable open incident still wins.
+		{"open incident overrides available beyond the five-row window", []availabilitySpec{availOK, availHTTP500, availOK, availHTTP500, availHTTP500}, domain.AvailabilityUnavailable, domain.AvailabilityRecovering, true},
+		{"open incident keeps unknown for inconclusive latest row", []availabilitySpec{availWorker, availHTTP500, availHTTP500, availHTTP500}, domain.AvailabilityUnknown, domain.AvailabilityExecutionFailure, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			records := availabilitySequence(t, tc.specs...)
-			repo := &fakeLatestCheckResultRepository{recent: records}
+			repo := &fakeLatestCheckResultRepository{recent: records, openIncident: tc.openIncident}
 			now := records[0].CompletedAt.Add(time.Second)
 			got, err := NewGetMonitorAvailability(repo, func() time.Time { return now }).Execute(context.Background(), id)
 			evidence, ok := got.Evidence()
@@ -150,6 +158,10 @@ func (r orderedAvailabilityRepository) LatestTerminalByMonitorID(context.Context
 
 func (r orderedAvailabilityRepository) RecentTerminalByMonitorID(context.Context, domain.MonitorID, int) ([]ports.LatestCheckResultRecord, error) {
 	return r.read()
+}
+
+func (r orderedAvailabilityRepository) HasOpenIncidentByMonitorID(context.Context, domain.MonitorID) (bool, error) {
+	return false, nil
 }
 
 func TestGetMonitorAvailabilitySamplesClockAfterRead(t *testing.T) {

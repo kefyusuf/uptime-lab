@@ -32,30 +32,11 @@ func (repository *Repository) ClaimDueCheck(
 		_ = tx.Rollback(context.Background())
 	}()
 
-	rows, err := tx.Query(
-		ctx,
-		`
-			UPDATE monitoring.check_runs
-			SET completed_at = deadline_at,
-			    result_kind = 'worker_timeout'
-			WHERE completed_at IS NULL
-			  AND deadline_at <= $1
-			RETURNING monitor_id::text
-		`,
-		input.Now,
-	)
+	reconciled, err := reconcileExpiredCheckRuns(ctx, tx, input.Now)
 	if err != nil {
-		return ports.ClaimedCheck{}, fmt.Errorf("reconcile expired check runs: %w", err)
-	}
-	reconciled, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return ports.ClaimedCheck{}, fmt.Errorf("collect reconciled monitors: %w", err)
-	}
-	if err := resetReconciledIncidentState(ctx, tx, reconciled); err != nil {
 		return ports.ClaimedCheck{}, err
 	}
-
-	if err := repository.retainHistoryWindow(ctx, tx); err != nil {
+	if err := resetReconciledIncidentState(ctx, tx, reconciled); err != nil {
 		return ports.ClaimedCheck{}, err
 	}
 
@@ -249,6 +230,10 @@ func (repository *Repository) CompleteCheck(
 			return err
 		}
 
+		if err := repository.retainHistoryWindow(ctx, tx, monitorID); err != nil {
+			return err
+		}
+
 		if err := tx.Commit(ctx); err != nil {
 			return fmt.Errorf("commit late check timeout: %w", err)
 		}
@@ -287,6 +272,10 @@ func (repository *Repository) CompleteCheck(
 		return fmt.Errorf("classify terminal outcome: %w", err)
 	}
 	if err := repository.foldIncidentOutcome(ctx, tx, monitorID, outcome, reason, input.CompletedAt, input.CheckID, input.IncidentID); err != nil {
+		return err
+	}
+
+	if err := repository.retainHistoryWindow(ctx, tx, monitorID); err != nil {
 		return err
 	}
 
@@ -432,6 +421,78 @@ func readIncidentState(ctx context.Context, tx pgx.Tx, monitorID domain.MonitorI
 		state.OpenIncidentID = &openID
 	}
 	return state, nil
+}
+
+// claimReconciliationBatchLimit bounds the expired-pending reconciliation
+// inside one claim transaction. Rows beyond the batch stay pending until a
+// later claim poll; the partial deadline index serves the ordered select.
+const claimReconciliationBatchLimit = 100
+
+// reconcileExpiredCheckRuns terminalizes up to claimReconciliationBatchLimit
+// expired pending runs in deterministic (deadline_at, id) order, locking
+// only the selected rows with FOR UPDATE SKIP LOCKED so concurrent claims
+// never block on each other's reconciliation sets. It returns the monitor
+// ids (as text) of the terminalized runs.
+func reconcileExpiredCheckRuns(ctx context.Context, tx pgx.Tx, now time.Time) ([]string, error) {
+	rows, err := tx.Query(
+		ctx,
+		`
+			SELECT id::text, monitor_id::text
+			FROM monitoring.check_runs
+			WHERE completed_at IS NULL
+			  AND deadline_at <= $1
+			ORDER BY deadline_at ASC, id ASC
+			LIMIT $2
+			FOR UPDATE SKIP LOCKED
+		`,
+		now,
+		claimReconciliationBatchLimit,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("select expired check runs: %w", err)
+	}
+	type expiredRun struct {
+		checkID   string
+		monitorID string
+	}
+	expired, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (expiredRun, error) {
+		var run expiredRun
+		err := row.Scan(&run.checkID, &run.monitorID)
+		return run, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("collect expired check runs: %w", err)
+	}
+	if len(expired) == 0 {
+		return nil, nil
+	}
+
+	batch := &pgx.Batch{}
+	reconciled := make([]string, 0, len(expired))
+	for _, run := range expired {
+		batch.Queue(
+			`
+				UPDATE monitoring.check_runs
+				SET completed_at = deadline_at,
+				    result_kind = 'worker_timeout'
+				WHERE id = $1::uuid
+				  AND completed_at IS NULL
+			`,
+			run.checkID,
+		)
+		reconciled = append(reconciled, run.monitorID)
+	}
+	results := tx.SendBatch(ctx, batch)
+	for range expired {
+		if _, err := results.Exec(); err != nil {
+			_ = results.Close()
+			return nil, fmt.Errorf("reconcile expired check runs: %w", err)
+		}
+	}
+	if err := results.Close(); err != nil {
+		return nil, fmt.Errorf("finish reconciliation batch: %w", err)
+	}
+	return reconciled, nil
 }
 
 // resetReconciledIncidentState zeroes both streaks for exactly the monitors whose
