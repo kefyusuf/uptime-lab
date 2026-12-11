@@ -54,7 +54,7 @@ func TestProductionMonitoringCompositionAgainstPostgreSQL(t *testing.T) {
 		t.Fatalf("pool.Ping() error = %v", err)
 	}
 
-	publicHandler, internalHandler, readiness, sqlDB, err := composeMonitoring(pool)
+	publicHandler, internalHandler, readiness, sqlDB, err := composeMonitoring(pool, nil)
 	if err != nil {
 		t.Fatalf("composeMonitoring() error = %v", err)
 	}
@@ -726,7 +726,7 @@ func TestCompositionServesConfirmedAvailability(t *testing.T) {
 		t.Fatalf("pool.Ping() error = %v", err)
 	}
 
-	publicHandler, internalHandler, readiness, sqlDB, err := composeMonitoring(pool)
+	publicHandler, internalHandler, readiness, sqlDB, err := composeMonitoring(pool, nil)
 	if err != nil {
 		t.Fatalf("composeMonitoring() error = %v", err)
 	}
@@ -995,7 +995,7 @@ func TestCompositionServesIncidents(t *testing.T) {
 		t.Fatalf("pool.Ping() error = %v", err)
 	}
 
-	publicHandler, internalHandler, readiness, sqlDB, err := composeMonitoring(pool)
+	publicHandler, internalHandler, readiness, sqlDB, err := composeMonitoring(pool, nil)
 	if err != nil {
 		t.Fatalf("composeMonitoring() error = %v", err)
 	}

@@ -50,6 +50,7 @@ func (handler *Handler) serveAvailability(writer http.ResponseWriter, request *h
 		if errors.Is(err, application.ErrMonitorNotFound) {
 			writeProblem(writer, http.StatusNotFound, "The monitor was not found.")
 		} else {
+			handler.logServerError("http_internal_error", err)
 			writeProblem(writer, http.StatusInternalServerError, "The server could not complete the request.")
 		}
 		return
@@ -60,6 +61,7 @@ func (handler *Handler) serveAvailability(writer http.ResponseWriter, request *h
 	}
 	payload, err := json.Marshal(response)
 	if err != nil {
+		handler.logServerError("http_internal_error", err)
 		writeProblem(writer, http.StatusInternalServerError, "The server could not complete the request.")
 		return
 	}

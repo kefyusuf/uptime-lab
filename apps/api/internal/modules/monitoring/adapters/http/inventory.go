@@ -137,6 +137,7 @@ func (handler *Handler) serveInventory(writer http.ResponseWriter, request *http
 		if errors.Is(err, application.ErrInvalidInventoryQuery) {
 			writeProblem(writer, 400, "The monitor inventory query is invalid.")
 		} else {
+			handler.logServerError("http_internal_error", err)
 			writeProblem(writer, 500, "The server could not complete the request.")
 		}
 		return
@@ -147,6 +148,7 @@ func (handler *Handler) serveInventory(writer http.ResponseWriter, request *http
 		if errors.Is(err, errInventoryItemTooLarge) {
 			detail = "A registered monitor exceeds the inventory response limit."
 		}
+		handler.logServerError("http_internal_error", err)
 		writeProblem(writer, 500, detail)
 		return
 	}

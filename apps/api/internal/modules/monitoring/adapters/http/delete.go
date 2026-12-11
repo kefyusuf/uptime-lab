@@ -45,6 +45,7 @@ func (handler *Handler) serveDeletion(writer http.ResponseWriter, request *http.
 		case errors.Is(err, application.ErrMonitorNotFound):
 			writeProblem(writer, http.StatusNotFound, "The monitor was not found.")
 		default:
+			handler.logServerError("http_internal_error", err)
 			writeProblem(writer, http.StatusInternalServerError, "The server could not complete the request.")
 		}
 		return
@@ -59,6 +60,7 @@ func (handler *Handler) serveResourceRead(writer http.ResponseWriter, request *h
 		case errors.Is(err, application.ErrMonitorNotFound):
 			writeProblem(writer, http.StatusNotFound, "The monitor was not found.")
 		default:
+			handler.logServerError("http_internal_error", err)
 			writeProblem(writer, http.StatusInternalServerError, "The server could not complete the request.")
 		}
 		return

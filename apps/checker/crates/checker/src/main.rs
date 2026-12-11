@@ -10,8 +10,8 @@ use control_plane_client::ControlPlaneClient;
 use probe_http::HttpProbe;
 
 fn main() {
-    if run().is_err() {
-        eprintln!("event=checker_startup_failed");
+    if let Err(error) = run() {
+        eprintln!("event=checker_startup_failed error={error}");
         process::exit(1);
     }
 }

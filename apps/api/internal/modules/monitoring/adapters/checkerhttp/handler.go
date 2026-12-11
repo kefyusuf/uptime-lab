@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
 	"strings"
@@ -38,6 +39,23 @@ type submitCheckResult interface {
 type Handler struct {
 	claim  claimDueCheck
 	submit submitCheckResult
+	logger *slog.Logger
+}
+
+// SetLogger attaches the structured logger used for sanitized 5xx causes.
+func (handler *Handler) SetLogger(logger *slog.Logger) {
+	handler.logger = logger
+}
+
+func (handler *Handler) logServerError(event string, err error) {
+	if handler.logger == nil {
+		return
+	}
+	handler.logger.Error(
+		"internal request failed",
+		"event", event,
+		"error_label", application.SanitizedErrorLabel(err),
+	)
 }
 
 // NewHandler constructs the isolated internal Checker HTTP adapter.
@@ -80,6 +98,7 @@ func (handler *Handler) serveClaim(writer http.ResponseWriter, request *http.Req
 			writer.WriteHeader(http.StatusNoContent)
 			return
 		}
+		handler.logServerError("checker_internal_error", err)
 		writeProblem(writer, http.StatusInternalServerError, "The server could not complete the request.")
 		return
 	}
@@ -92,6 +111,7 @@ func (handler *Handler) serveClaim(writer http.ResponseWriter, request *http.Req
 		MaxRedirects: work.MaxRedirects,
 	})
 	if err != nil {
+		handler.logServerError("checker_internal_error", err)
 		writeProblem(writer, http.StatusInternalServerError, "The server could not complete the request.")
 		return
 	}
@@ -155,6 +175,7 @@ func (handler *Handler) serveResult(writer http.ResponseWriter, request *http.Re
 		case errors.Is(err, domain.ErrInvalidCheckResult):
 			writeProblem(writer, http.StatusUnprocessableEntity, "The request content violates the check result contract.")
 		default:
+			handler.logServerError("checker_internal_error", err)
 			writeProblem(writer, http.StatusInternalServerError, "The server could not complete the request.")
 		}
 		return

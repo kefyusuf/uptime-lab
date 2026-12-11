@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -57,19 +58,19 @@ func run() int {
 			"database pool configuration failed",
 			"event", "startup_failed",
 			"stage", "database",
-			"error", err,
+			"error_label", startupErrorLabel(err),
 		)
 		return 1
 	}
 	defer pool.Close()
 
-	publicHandler, internalHandler, readiness, migrationDB, err := composeMonitoring(pool)
+	publicHandler, internalHandler, readiness, migrationDB, err := composeMonitoring(pool, logger)
 	if err != nil {
 		logger.Error(
 			"monitoring runtime composition failed",
 			"event", "startup_failed",
 			"stage", "monitoring",
-			"error", err,
+			"error_label", startupErrorLabel(err),
 		)
 		return 1
 	}
@@ -119,6 +120,23 @@ func run() int {
 		"event", "shutdown_complete",
 	)
 	return 0
+}
+
+// startupErrorLabel reduces err to concrete error types only; messages from
+// drivers can embed connection details, so they stay out of startup logs.
+func startupErrorLabel(err error) string {
+	if err == nil {
+		return "none"
+	}
+	current := err
+	for depth := 0; depth < 3 && current != nil; depth++ {
+		label := fmt.Sprintf("%T", current)
+		if label != "*fmt.wrapError" {
+			return label
+		}
+		current = errors.Unwrap(current)
+	}
+	return "error"
 }
 
 // runServers runs every server on the shared context and returns the first
@@ -179,7 +197,7 @@ func writeInternalProblem(writer http.ResponseWriter, status int, detail string)
 	_, _ = writer.Write(payload)
 }
 
-func composeMonitoring(pool *pgxpool.Pool) (http.Handler, http.Handler, *migrations.CompatibilityChecker, *sql.DB, error) {
+func composeMonitoring(pool *pgxpool.Pool, logger *slog.Logger) (http.Handler, http.Handler, *migrations.CompatibilityChecker, *sql.DB, error) {
 	migrationDB := stdlib.OpenDBFromPool(pool)
 	readiness, err := migrations.NewCompatibilityChecker(migrationDB)
 	if err != nil {
@@ -208,6 +226,8 @@ func composeMonitoring(pool *pgxpool.Pool) (http.Handler, http.Handler, *migrati
 		executionModule.ClaimDueCheck,
 		executionModule.SubmitCheckResult,
 	)
+	publicHandler.SetLogger(logger)
+	internalHandler.SetLogger(logger)
 
 	return publicHandler, internalHandler, readiness, migrationDB, nil
 }

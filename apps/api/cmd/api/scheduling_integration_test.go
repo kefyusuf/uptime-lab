@@ -21,7 +21,7 @@ func TestSchedulingCompositionPersistsState(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	publicHandler, internalHandler, _, sqlDB, err := composeMonitoring(pool)
+	publicHandler, internalHandler, _, sqlDB, err := composeMonitoring(pool, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestSchedulingCompositionPersistsState(t *testing.T) {
 		if paused != (state == "paused") {
 			t.Fatal("write not persisted", state, paused)
 		}
-		freshPublic, freshInternal, _, freshDB, err := composeMonitoring(pool)
+		freshPublic, freshInternal, _, freshDB, err := composeMonitoring(pool, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

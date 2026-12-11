@@ -118,9 +118,9 @@ impl Default for LifecycleEventSink {
 impl EventSink for LifecycleEventSink {
     fn emit(&self, event: WorkerEvent) {
         if event.event == "worker_started"
-            && let Err(_error) = self.mark_ready()
+            && let Err(error) = self.mark_ready()
         {
-            eprintln!("event=readiness_marker_failed");
+            eprintln!("event=readiness_marker_failed error_kind={:?}", error.kind());
         }
 
         eprintln!("{}", format_event(&event));

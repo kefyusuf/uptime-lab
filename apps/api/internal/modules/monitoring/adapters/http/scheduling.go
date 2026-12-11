@@ -109,6 +109,7 @@ func (handler *Handler) serveScheduling(writer http.ResponseWriter, request *htt
 		case errors.Is(err, domain.ErrInvalidSchedulingState):
 			writeProblem(writer, 400, "Invalid scheduling request.")
 		default:
+			handler.logServerError("http_internal_error", err)
 			writeProblem(writer, 500, "The server could not complete the request.")
 		}
 		return

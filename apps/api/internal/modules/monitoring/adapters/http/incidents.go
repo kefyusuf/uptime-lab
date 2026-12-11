@@ -190,12 +190,14 @@ func (handler *Handler) serveIncidents(writer http.ResponseWriter, request *http
 		case errors.Is(err, application.ErrMonitorNotFound):
 			writeProblem(writer, 404, "The monitor was not found.")
 		default:
+			handler.logServerError("http_internal_error", err)
 			writeProblem(writer, 500, "The server could not complete the request.")
 		}
 		return
 	}
 	payload, err := encodeIncidentPage(page.Items, page.Limit)
 	if err != nil {
+		handler.logServerError("http_internal_error", err)
 		writeProblem(writer, 500, "The server could not complete the request.")
 		return
 	}
