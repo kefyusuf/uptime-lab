@@ -23,11 +23,12 @@ var (
 // "targetUrl" member with a string value. Duplicate keys, unknown keys,
 // non-string values, non-object documents and trailing content are rejected.
 // An empty string is passed through so the domain owns target validation.
+// A body-size overflow is returned unwrapped so callers can map it to 413.
 func decodeTargetEditDocument(request *http.Request) (string, error) {
 	decoder := json.NewDecoder(request.Body)
 	open, err := decoder.Token()
 	if err != nil {
-		return "", errTargetEditMalformed
+		return "", targetEditTokenError(err)
 	}
 	if open != json.Delim('{') {
 		return "", errTargetEditContract
@@ -37,7 +38,7 @@ func decodeTargetEditDocument(request *http.Request) (string, error) {
 	for decoder.More() {
 		keyToken, err := decoder.Token()
 		if err != nil {
-			return "", errTargetEditMalformed
+			return "", targetEditTokenError(err)
 		}
 		key, ok := keyToken.(string)
 		if !ok || key != "targetUrl" || seen {
@@ -46,7 +47,7 @@ func decodeTargetEditDocument(request *http.Request) (string, error) {
 		seen = true
 		valueToken, err := decoder.Token()
 		if err != nil {
-			return "", errTargetEditMalformed
+			return "", targetEditTokenError(err)
 		}
 		value, ok := valueToken.(string)
 		if !ok {
@@ -55,16 +56,32 @@ func decodeTargetEditDocument(request *http.Request) (string, error) {
 		target = value
 	}
 	closing, err := decoder.Token()
-	if err != nil || closing != json.Delim('}') {
+	if err != nil {
+		return "", targetEditTokenError(err)
+	}
+	if closing != json.Delim('}') {
 		return "", errTargetEditMalformed
 	}
 	if !seen {
 		return "", errTargetEditContract
 	}
 	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
-		return "", errTargetEditMalformed
+		return "", targetEditTokenError(err)
 	}
 	return target, nil
+}
+
+func targetEditTokenError(err error) error {
+	var overflow *http.MaxBytesError
+	if errors.As(err, &overflow) {
+		return err
+	}
+	return errTargetEditMalformed
+}
+
+func isMaxBytesError(err error) bool {
+	var overflow *http.MaxBytesError
+	return errors.As(err, &overflow)
 }
 
 // serveTargetEdit answers PATCH on the shared Monitor resource with the
@@ -88,7 +105,7 @@ func (handler *Handler) serveTargetEdit(writer http.ResponseWriter, request *htt
 	}
 
 	if request.ContentLength > targetEditBodyLimit {
-		writeProblem(writer, 400, "The monitor target edit request is invalid.")
+		writeProblem(writer, http.StatusRequestEntityTooLarge, "The monitor target edit request exceeds the size limit.")
 		return
 	}
 
@@ -103,11 +120,14 @@ func (handler *Handler) serveTargetEdit(writer http.ResponseWriter, request *htt
 	request.Body = http.MaxBytesReader(writer, request.Body, targetEditBodyLimit)
 	raw, err := decodeTargetEditDocument(request)
 	if err != nil {
-		if errors.Is(err, errTargetEditContract) {
+		switch {
+		case isMaxBytesError(err):
+			writeProblem(writer, http.StatusRequestEntityTooLarge, "The monitor target edit request exceeds the size limit.")
+		case errors.Is(err, errTargetEditContract):
 			writeProblem(writer, 422, "The request content violates the monitor contract.")
-			return
+		default:
+			writeProblem(writer, 400, "The request content is malformed.")
 		}
-		writeProblem(writer, 400, "The request content is malformed.")
 		return
 	}
 

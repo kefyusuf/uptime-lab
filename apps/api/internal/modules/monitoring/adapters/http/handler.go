@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"mime"
 	"net/http"
 	"path"
@@ -92,6 +91,7 @@ func NewHandlerWithAvailability(register registerMonitor, get getMonitor, getLat
 
 // ServeHTTP recognizes only configured contracted Monitoring resource shapes.
 func (handler *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
+	writer.Header().Set("X-Content-Type-Options", "nosniff")
 	// Recognize collection aliases only to reject their original raw target.
 	if handler.list != nil && request.Method == http.MethodGet && path.Clean(request.URL.Path) == monitorsPath {
 		handler.serveInventory(writer, request)
@@ -179,7 +179,7 @@ func (handler *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Requ
 		}
 	}
 
-	http.NotFound(writer, request)
+	writeProblem(writer, http.StatusNotFound, "The resource was not found.")
 }
 
 // canonicalMonitorResourceTarget reports whether the raw request target is the
@@ -244,32 +244,32 @@ func (handler *Handler) serveCollection(writer http.ResponseWriter, request *htt
 		return
 	}
 
+	writer.Header().Set("Cache-Control", "no-store")
+	if request.ContentLength > targetEditBodyLimit {
+		writeProblem(writer, http.StatusRequestEntityTooLarge, "The request content exceeds the size limit.")
+		return
+	}
+
 	mediaType, _, err := mime.ParseMediaType(request.Header.Get("Content-Type"))
 	if err != nil || !strings.EqualFold(mediaType, "application/json") {
 		writeProblem(writer, http.StatusUnsupportedMediaType, "Content-Type must be application/json.")
 		return
 	}
 
-	value, err := decodeSingleJSONDocument(request)
+	// Creation shares the strict closed-shape decoder with target edit:
+	// bounded body, duplicate/unknown keys rejected, exactly one string
+	// "targetUrl" member. The domain owns target validation.
+	request.Body = http.MaxBytesReader(writer, request.Body, targetEditBodyLimit)
+	rawTarget, err := decodeTargetEditDocument(request)
 	if err != nil {
-		writeProblem(writer, http.StatusBadRequest, "The request content is malformed.")
-		return
-	}
-
-	object, ok := value.(map[string]any)
-	if !ok || len(object) != 1 {
-		writeProblem(writer, http.StatusUnprocessableEntity, "The request content violates the monitor contract.")
-		return
-	}
-
-	rawValue, exists := object["targetUrl"]
-	if !exists {
-		writeProblem(writer, http.StatusUnprocessableEntity, "The request content violates the monitor contract.")
-		return
-	}
-	rawTarget, ok := rawValue.(string)
-	if !ok {
-		writeProblem(writer, http.StatusUnprocessableEntity, "The request content violates the monitor contract.")
+		switch {
+		case isMaxBytesError(err):
+			writeProblem(writer, http.StatusRequestEntityTooLarge, "The request content exceeds the size limit.")
+		case errors.Is(err, errTargetEditContract):
+			writeProblem(writer, http.StatusUnprocessableEntity, "The request content violates the monitor contract.")
+		default:
+			writeProblem(writer, http.StatusBadRequest, "The request content is malformed.")
+		}
 		return
 	}
 
@@ -317,6 +317,7 @@ func (handler *Handler) serveLatestResult(
 	request *http.Request,
 	rawID string,
 ) {
+	writer.Header().Set("Cache-Control", "no-store")
 	if request.Method != http.MethodGet {
 		methodNotAllowed(writer, http.MethodGet)
 		return
@@ -371,26 +372,6 @@ func monitorIDPathSegment(path string) (string, bool) {
 		return "", false
 	}
 	return segment, true
-}
-
-func decodeSingleJSONDocument(request *http.Request) (any, error) {
-	decoder := json.NewDecoder(request.Body)
-	decoder.UseNumber()
-
-	var value any
-	if err := decoder.Decode(&value); err != nil {
-		return nil, err
-	}
-
-	var extra any
-	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
-		if err == nil {
-			return nil, errors.New("multiple JSON documents")
-		}
-		return nil, err
-	}
-
-	return value, nil
 }
 
 type monitorResponse struct {
@@ -480,5 +461,5 @@ func writeProblem(writer http.ResponseWriter, status int, detail string) {
 
 func methodNotAllowed(writer http.ResponseWriter, allow string) {
 	writer.Header().Set("Allow", allow)
-	writer.WriteHeader(http.StatusMethodNotAllowed)
+	writeProblem(writer, http.StatusMethodNotAllowed, "The method is not allowed for this resource.")
 }

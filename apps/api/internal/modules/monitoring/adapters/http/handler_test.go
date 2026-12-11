@@ -78,7 +78,7 @@ func (stub *latestCheckResultRepositoryStub) RecentTerminalByMonitorID(context.C
 }
 
 func TestHandlerPostMonitorSuccess(t *testing.T) {
-	const rawTarget = "HTTP://Example.COM/health check?region=eu"
+	const rawTarget = "HTTP://Example.COM/health%20check?region=eu"
 	createdAt := time.Date(2026, time.September, 23, 12, 34, 56, 123456000, time.UTC)
 	monitor := mustMonitor(t, "018f22d3-1d6a-7cc0-a37b-46fc3fafdcb2", rawTarget, createdAt)
 	register := &registerMonitorStub{monitor: monitor}
@@ -166,6 +166,7 @@ func TestHandlerPostTransportClassification(t *testing.T) {
 		{name: "missing target url", contentType: "application/json", body: "{}", wantStatus: http.StatusUnprocessableEntity},
 		{name: "extra property", contentType: "application/json", body: `{"targetUrl":"https://example.com","extra":true}`, wantStatus: http.StatusUnprocessableEntity},
 		{name: "non string target url", contentType: "application/json", body: `{"targetUrl":42}`, wantStatus: http.StatusUnprocessableEntity},
+		{name: "duplicate target url key", contentType: "application/json", body: `{"targetUrl":"https://example.com","targetUrl":"https://example.org"}`, wantStatus: http.StatusUnprocessableEntity},
 	}
 
 	for _, test := range tests {
@@ -566,6 +567,74 @@ func TestHandlerUnknownAndNonExactPathsRemainNotFound(t *testing.T) {
 					get.calls,
 					latest.calls,
 				)
+			}
+		})
+	}
+}
+
+func TestHandlerPostBodyLimit(t *testing.T) {
+	for _, chunked := range []bool{false, true} {
+		t.Run(fmt.Sprintf("chunked=%v", chunked), func(t *testing.T) {
+			register := &registerMonitorStub{}
+			handler := NewHandler(register, &getMonitorStub{})
+			body := `{"targetUrl":"https://example.com/` + strings.Repeat("a", 20000) + `"}`
+			request := httptest.NewRequest(http.MethodPost, "/monitors", strings.NewReader(body))
+			request.Header.Set("Content-Type", "application/json")
+			if chunked {
+				request.ContentLength = -1
+				request.TransferEncoding = []string{"chunked"}
+			}
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, request)
+
+			assertProblem(t, response, http.StatusRequestEntityTooLarge)
+			if register.calls != 0 {
+				t.Fatalf("RegisterMonitor calls = %d, want 0", register.calls)
+			}
+		})
+	}
+}
+
+func TestHandlerStandardHeaders(t *testing.T) {
+	const id = "018f22d3-1d6a-7cc0-a37b-46fc3fafdcb2"
+	monitor := mustMonitor(t, id, "https://example.com", time.Date(2026, time.September, 23, 12, 34, 56, 0, time.UTC))
+	register := &registerMonitorStub{monitor: monitor}
+	latest := &getLatestCheckResultStub{err: application.ErrNoTerminalCheckResult}
+	handler := NewHandlerWithLatestResult(register, &getMonitorStub{monitor: monitor}, latest)
+
+	cases := []struct {
+		name       string
+		method     string
+		path       string
+		body       string
+		wantStatus int
+		header     string
+	}{
+		{name: "create", method: http.MethodPost, path: "/monitors", body: `{"targetUrl":"https://example.com"}`, wantStatus: http.StatusCreated, header: "Cache-Control"},
+		{name: "latest result empty", method: http.MethodGet, path: "/monitors/" + id + "/latest-result", wantStatus: http.StatusNoContent, header: "Cache-Control"},
+		{name: "unknown route", method: http.MethodGet, path: "/unknown", wantStatus: http.StatusNotFound, header: ""},
+		{name: "method not allowed", method: http.MethodPost, path: "/monitors/" + id + "/latest-result", wantStatus: http.StatusMethodNotAllowed, header: "Cache-Control"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			contentType := ""
+			if tc.body != "" {
+				contentType = "application/json"
+			}
+			response := serve(handler, tc.method, tc.path, contentType, tc.body)
+			if response.Code != tc.wantStatus {
+				t.Fatalf("status = %d, want %d; body=%s", response.Code, tc.wantStatus, response.Body.String())
+			}
+			if got := response.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+				t.Fatalf("X-Content-Type-Options = %q, want nosniff", got)
+			}
+			if tc.header != "" {
+				if got := response.Header().Get(tc.header); got != "no-store" {
+					t.Fatalf("%s = %q, want no-store", tc.header, got)
+				}
+			}
+			if tc.wantStatus == http.StatusNotFound || tc.wantStatus == http.StatusMethodNotAllowed {
+				assertProblem(t, response, tc.wantStatus)
 			}
 		})
 	}

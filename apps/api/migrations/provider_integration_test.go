@@ -32,6 +32,9 @@ func TestProviderMigratesMonitoringSchemaUpDownUp(t *testing.T) {
 	assertIncidentTablesExist(t, ctx, db, true)
 
 	if _, err := provider.Down(ctx); err != nil {
+		t.Fatalf("target URL bound Down() error = %v", err)
+	}
+	if _, err := provider.Down(ctx); err != nil {
 		t.Fatalf("incident Down() error = %v", err)
 	}
 	assertIncidentTablesExist(t, ctx, db, false)

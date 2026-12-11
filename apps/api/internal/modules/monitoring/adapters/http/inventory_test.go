@@ -144,7 +144,7 @@ func TestInventoryCollectionMethodCacheAndBody(t *testing.T) {
 		if tc.status != 200 && stub.calls != 0 {
 			t.Fatal(tc, stub.calls)
 		}
-		if tc.status == 405 && (rec.Header().Get("Allow") != "GET, POST" || rec.Body.Len() != 0) {
+		if tc.status == 405 && (rec.Header().Get("Allow") != "GET, POST" || rec.Header().Get("Content-Type") != "application/problem+json") {
 			t.Fatal(rec.Header(), rec.Body.String())
 		}
 	}

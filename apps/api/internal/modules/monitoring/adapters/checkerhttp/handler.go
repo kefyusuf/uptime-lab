@@ -17,6 +17,13 @@ const (
 	claimPath       = "/internal/checks/claim"
 	checkPathPrefix = "/internal/checks/"
 	resultSuffix    = "/result"
+	// Valid result payloads are well under 200 bytes; 4096 is a generous cap.
+	resultBodyLimit = 4096
+)
+
+var (
+	errResultMalformed = errors.New("check result body malformed")
+	errResultContract  = errors.New("check result body violates the contract")
 )
 
 type claimDueCheck interface {
@@ -43,6 +50,7 @@ func NewHandler(claim claimDueCheck, submit submitCheckResult) *Handler {
 
 // ServeHTTP recognizes only the two internal Checker contract resource shapes.
 func (handler *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
+	writer.Header().Set("X-Content-Type-Options", "nosniff")
 	if request.URL.Path == claimPath {
 		handler.serveClaim(writer, request)
 		return
@@ -53,12 +61,16 @@ func (handler *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Requ
 		return
 	}
 
-	http.NotFound(writer, request)
+	writeProblem(writer, http.StatusNotFound, "The resource was not found.")
 }
 
 func (handler *Handler) serveClaim(writer http.ResponseWriter, request *http.Request) {
 	if request.Method != http.MethodPost {
 		writeMethodNotAllowed(writer, http.MethodPost)
+		return
+	}
+	if request.ContentLength > 0 || len(request.TransferEncoding) > 0 {
+		writeProblem(writer, http.StatusBadRequest, "Claim requests must not contain a body.")
 		return
 	}
 
@@ -100,19 +112,32 @@ func (handler *Handler) serveResult(writer http.ResponseWriter, request *http.Re
 		return
 	}
 
+	if request.ContentLength > resultBodyLimit {
+		writeProblem(writer, http.StatusRequestEntityTooLarge, "The check result request exceeds the size limit.")
+		return
+	}
+
 	mediaType, _, err := mime.ParseMediaType(request.Header.Get("Content-Type"))
 	if err != nil || !strings.EqualFold(mediaType, "application/json") {
 		writeProblem(writer, http.StatusUnsupportedMediaType, "Content-Type must be application/json.")
 		return
 	}
 
-	value, err := decodeSingleJSONDocument(request)
+	request.Body = http.MaxBytesReader(writer, request.Body, resultBodyLimit)
+	object, err := decodeStrictJSONObject(request)
 	if err != nil {
-		writeProblem(writer, http.StatusBadRequest, "The request content is malformed.")
+		switch {
+		case isMaxBytesError(err):
+			writeProblem(writer, http.StatusRequestEntityTooLarge, "The check result request exceeds the size limit.")
+		case errors.Is(err, errResultContract):
+			writeProblem(writer, http.StatusUnprocessableEntity, "The request content violates the check result contract.")
+		default:
+			writeProblem(writer, http.StatusBadRequest, "The request content is malformed.")
+		}
 		return
 	}
 
-	input, err := parseSubmitCheckResultInput(value)
+	input, err := parseSubmitCheckResultInput(object)
 	if err != nil {
 		writeProblem(writer, http.StatusUnprocessableEntity, "The request content violates the check result contract.")
 		return
@@ -150,31 +175,68 @@ func resultCheckIDPathSegment(path string) (string, bool) {
 	return segment, true
 }
 
-func decodeSingleJSONDocument(request *http.Request) (any, error) {
+// decodeStrictJSONObject decodes one JSON object, rejecting duplicate keys
+// and trailing content. A body-size overflow is returned unwrapped so the
+// caller can map it to 413; shape violations return errResultContract and
+// syntax errors return errResultMalformed.
+func decodeStrictJSONObject(request *http.Request) (map[string]any, error) {
 	decoder := json.NewDecoder(request.Body)
 	decoder.UseNumber()
 
-	var value any
-	if err := decoder.Decode(&value); err != nil {
-		return nil, err
+	open, err := decoder.Token()
+	if err != nil {
+		return nil, resultTokenError(err)
+	}
+	if open != json.Delim('{') {
+		return nil, errResultContract
 	}
 
-	var extra any
-	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
-		if err == nil {
-			return nil, errors.New("multiple JSON documents")
+	object := make(map[string]any)
+	for decoder.More() {
+		keyToken, err := decoder.Token()
+		if err != nil {
+			return nil, resultTokenError(err)
 		}
-		return nil, err
+		key, ok := keyToken.(string)
+		if !ok {
+			return nil, errResultContract
+		}
+		if _, exists := object[key]; exists {
+			return nil, errResultContract
+		}
+		var value any
+		if err := decoder.Decode(&value); err != nil {
+			return nil, resultTokenError(err)
+		}
+		object[key] = value
 	}
 
-	return value, nil
+	closing, err := decoder.Token()
+	if err != nil {
+		return nil, resultTokenError(err)
+	}
+	if closing != json.Delim('}') {
+		return nil, errResultMalformed
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return nil, resultTokenError(err)
+	}
+	return object, nil
 }
 
-func parseSubmitCheckResultInput(value any) (application.SubmitCheckResultInput, error) {
-	object, ok := value.(map[string]any)
-	if !ok {
-		return application.SubmitCheckResultInput{}, domain.ErrInvalidCheckResult
+func resultTokenError(err error) error {
+	if isMaxBytesError(err) {
+		return err
 	}
+	return errResultMalformed
+}
+
+func isMaxBytesError(err error) bool {
+	var overflow *http.MaxBytesError
+	return errors.As(err, &overflow)
+}
+
+func parseSubmitCheckResultInput(object map[string]any) (application.SubmitCheckResultInput, error) {
 
 	rawKind, ok := object["kind"].(string)
 	if !ok {
