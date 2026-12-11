@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/kefyusuf/uptime-lab/apps/api/internal/modules/monitoring/application"
+	"github.com/kefyusuf/uptime-lab/apps/api/internal/modules/monitoring/domain"
 	"github.com/kefyusuf/uptime-lab/apps/api/internal/modules/monitoring/ports"
 )
 
@@ -101,12 +102,18 @@ func TestInventoryOversizedProjectionAndBounds(t *testing.T) {
 	repo := NewRepository(pool)
 	ctx := context.Background()
 	at := time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)
-	huge := mustMonitor(t, "018f22d3-1d6a-7cc0-a37b-46fc3fafdcb2", "http://web/"+strings.Repeat("x", 245760), at)
-	if err := repo.Create(ctx, huge); err != nil {
-		t.Fatal(err)
+	// Targets above the domain/DB cap can no longer be stored at all, so the
+	// oversized-projection path is unreachable for new rows: the domain
+	// rejects the value and the migration 00006 CHECK rejects direct inserts.
+	hugeTarget := "http://web/" + strings.Repeat("x", 245760)
+	if _, err := domain.NewTargetURL(hugeTarget); err == nil {
+		t.Fatal("domain accepted an oversized target URL")
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO monitoring.monitors (id,target_url,created_at) VALUES ($1,$2,$3)`, "018f22d3-1d6a-7cc0-a37b-46fc3fafdcb2", hugeTarget, at); err == nil {
+		t.Fatal("database accepted an oversized target URL")
 	}
 	rows, err := repo.Candidates(ctx, nil, 1, 245760)
-	if err != nil || len(rows) != 1 || !rows[0].Oversized || rows[0].TargetURL != "" || rows[0].TargetBytes != int64(len(huge.TargetURL().String())) {
+	if err != nil || len(rows) != 0 {
 		t.Fatal(rows, err)
 	}
 	for _, bounds := range [][2]int{{0, 245760}, {52, 245760}, {1, 1}, {1, 245761}} {
