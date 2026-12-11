@@ -291,13 +291,21 @@ func assertMonitoringColumns(t *testing.T, table string, got, want []monitoringC
 func assertIncidentsIndexes(t *testing.T, ctx context.Context, db *sql.DB) {
 	t.Helper()
 	got := monitoringIndexes(t, ctx, db, "incidents")
-	for _, name := range []string{"incidents_pkey", "incidents_one_open_per_monitor_idx", "incidents_monitor_opened_idx"} {
+	for _, name := range []string{"incidents_pkey", "incidents_one_open_per_monitor_idx", "incidents_monitor_opened_idx", "incidents_opened_by_check_idx", "incidents_resolved_by_check_idx"} {
 		if _, ok := got[name]; !ok {
 			t.Fatalf("missing incidents index %q; got %#v", name, got)
 		}
 	}
-	if len(got) != 3 {
-		t.Fatalf("incidents index count = %d, want 3: %#v", len(got), got)
+	if len(got) != 5 {
+		t.Fatalf("incidents index count = %d, want 5: %#v", len(got), got)
+	}
+	openedBy := got["incidents_opened_by_check_idx"]
+	if !strings.Contains(openedBy, "(opened_by_check_id)") || !strings.Contains(openedBy, "(opened_by_check_id IS NOT NULL)") {
+		t.Fatalf("opened_by index definition = %q", openedBy)
+	}
+	resolvedBy := got["incidents_resolved_by_check_idx"]
+	if !strings.Contains(resolvedBy, "(resolved_by_check_id)") || !strings.Contains(resolvedBy, "(resolved_by_check_id IS NOT NULL)") {
+		t.Fatalf("resolved_by index definition = %q", resolvedBy)
 	}
 	oneOpen := got["incidents_one_open_per_monitor_idx"]
 	if !strings.Contains(oneOpen, "UNIQUE") || !strings.Contains(oneOpen, "(monitor_id)") || !strings.Contains(oneOpen, "(resolved_at IS NULL)") {
