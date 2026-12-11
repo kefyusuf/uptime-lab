@@ -174,7 +174,7 @@ fi
 mapfile -t API_FROM_LINES < <(grep -E '^FROM[[:space:]]+' "$API_DOCKERFILE")
 [[ "${#API_FROM_LINES[@]}" -eq 2 ]] || fail "API Dockerfile must have exactly builder and runtime stages"
 [[ "${API_FROM_LINES[0]}" == 'FROM golang:1.27.5-alpine3.24@sha256:b06f2e2c1335c73a9a528db388690cf5190e2d93d1352bfe962ddd2cfc21b968 AS builder' ]] || fail "API builder image must use exact reviewed Go digest pin"
-[[ "${API_FROM_LINES[1]}" == 'FROM alpine:3.24.2@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6' ]] || fail "API runtime image must use exact Alpine digest pin"
+[[ "${API_FROM_LINES[1]}" == 'FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf' ]] || fail "API runtime image must use exact Alpine digest pin"
 grep -Fq 'HEALTHCHECK' "$API_DOCKERFILE" || fail "API Dockerfile HEALTHCHECK is missing"
 
 grep -Fqx 'WORKDIR /src/apps/api' "$API_DOCKERFILE" || fail "API builder workdir is invalid"
@@ -195,7 +195,7 @@ grep -Fqx 'ENTRYPOINT ["/usr/local/bin/uptime-lab-api"]' "$API_DOCKERFILE" || fa
 mapfile -t CHECKER_FROM_LINES < <(grep -E '^FROM[[:space:]]+' "$CHECKER_DOCKERFILE")
 [[ "${#CHECKER_FROM_LINES[@]}" -eq 2 ]] || fail "Checker Dockerfile must have exactly builder and runtime stages"
 [[ "${CHECKER_FROM_LINES[0]}" == 'FROM rust:1.98.1-alpine3.24@sha256:7cc1c22d77d9432f7fe012a70e6d3e555af54c2a6832700ed7d553f1769ae89f AS builder' ]] || fail "Checker builder image must use exact reviewed Rust digest pin"
-[[ "${CHECKER_FROM_LINES[1]}" == 'FROM alpine:3.24.2@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6' ]] || fail "Checker runtime image must use exact Alpine digest pin"
+[[ "${CHECKER_FROM_LINES[1]}" == 'FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf' ]] || fail "Checker runtime image must use exact Alpine digest pin"
 grep -Fq 'HEALTHCHECK' "$CHECKER_DOCKERFILE" || fail "Checker Dockerfile HEALTHCHECK is missing"
 grep -Fq 'mkdir -p /run/uptime-lab' "$CHECKER_DOCKERFILE" || fail "Checker runtime must create the readiness directory"
 

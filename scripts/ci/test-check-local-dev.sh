@@ -235,7 +235,7 @@ COPY apps/api/ ./
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -buildvcs=false -o /out/uptime-lab-api ./cmd/api \
     && CGO_ENABLED=0 GOOS=linux go build -trimpath -buildvcs=false -o /out/uptime-lab-migrate ./cmd/migrate
 
-FROM alpine:3.24.2@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 RUN apk add --no-cache ca-certificates \
     && addgroup -S -g 10001 uptime \
     && adduser -S -D -H -u 10001 -G uptime uptime
@@ -255,7 +255,7 @@ COPY apps/checker/Cargo.toml apps/checker/Cargo.lock ./
 COPY apps/checker/ ./
 RUN cargo build --release --locked -p checker
 
-FROM alpine:3.24.2@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 RUN apk add --no-cache ca-certificates \
     && addgroup -S -g 10001 uptime \
     && adduser -S -D -H -u 10001 -G uptime uptime \
@@ -392,7 +392,7 @@ replace_literal_once "$TMP/repo/apps/api/Dockerfile" "FROM golang:1.27.5-alpine3
 expect_failure "API floating builder image fails" "$CHECKER" "$TMP/repo"
 
 make_fixture
-replace_literal_once "$TMP/repo/apps/api/Dockerfile" "FROM alpine:3.24.2@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6" "FROM alpine:latest"
+replace_literal_once "$TMP/repo/apps/api/Dockerfile" "FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf" "FROM alpine:latest"
 expect_failure "API floating runtime image fails" "$CHECKER" "$TMP/repo"
 
 make_fixture
@@ -431,7 +431,7 @@ replace_literal_once "$TMP/repo/apps/checker/Dockerfile" "FROM rust:1.98.1-alpin
 expect_failure "Checker floating builder image fails" "$CHECKER" "$TMP/repo"
 
 make_fixture
-replace_literal_once "$TMP/repo/apps/checker/Dockerfile" "FROM alpine:3.24.2@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6" "FROM alpine:latest"
+replace_literal_once "$TMP/repo/apps/checker/Dockerfile" "FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf" "FROM alpine:latest"
 expect_failure "Checker floating runtime image fails" "$CHECKER" "$TMP/repo"
 
 make_fixture

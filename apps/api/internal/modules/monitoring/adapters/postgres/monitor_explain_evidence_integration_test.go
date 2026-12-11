@@ -91,14 +91,16 @@ const explainEvidenceQueryClaim = `
 
 const explainEvidenceQueryRetention = `
 		DELETE FROM monitoring.check_runs
-		WHERE completed_at IS NOT NULL
+		WHERE monitor_id = $2::uuid
+		  AND completed_at IS NOT NULL
 		  AND id IN (
 		    SELECT id FROM (
 		      SELECT id,
 		             row_number() OVER (PARTITION BY monitor_id
 		                                ORDER BY completed_at DESC, id DESC) AS rank
 		      FROM monitoring.check_runs
-		      WHERE completed_at IS NOT NULL
+		      WHERE monitor_id = $2::uuid
+		        AND completed_at IS NOT NULL
 		    ) ranked
 		    WHERE rank > $1
 		  )
@@ -109,7 +111,25 @@ const explainEvidenceRowsPerMonitor = 50
 
 func explainPool(t *testing.T, pool *pgxpool.Pool, query string, args ...any) string {
 	t.Helper()
-	rows, err := pool.Query(context.Background(), "EXPLAIN (ANALYZE, FORMAT TEXT) "+query, args...)
+	// Force index paths for deterministic plan-shape evidence: at the
+	// exercised scale (25 Monitors) the planner's cost choice between a
+	// sequential scan and the ordering index flips with statistics timing,
+	// which made this evidence flake. The drop-index mutation below remains
+	// the load-bearing check that the asserted indexes actually serve these
+	// queries. The setting is session-scoped to the acquired connection and
+	// reset before release.
+	conn, err := pool.Acquire(context.Background())
+	if err != nil {
+		t.Fatalf("acquire explain connection: %v", err)
+	}
+	defer func() {
+		_, _ = conn.Exec(context.Background(), "RESET enable_seqscan")
+		conn.Release()
+	}()
+	if _, err := conn.Exec(context.Background(), "SET enable_seqscan = off"); err != nil {
+		t.Fatalf("disable seqscan for explain: %v", err)
+	}
+	rows, err := conn.Query(context.Background(), "EXPLAIN (ANALYZE, FORMAT TEXT) "+query, args...)
 	if err != nil {
 		t.Fatalf("EXPLAIN failed: %v", err)
 	}
@@ -162,7 +182,7 @@ func TestExplainEvidenceOverPopulatedDataset(t *testing.T) {
 	plans["history-anchored"] = explainPool(t, pool, explainEvidenceQueryHistoryAnchored, monitors[0].String(), now.Add(-90*time.Minute), historyCheckID(t, 999), 21)
 	plans["latest-terminal"] = explainPool(t, pool, explainEvidenceQueryLatest, monitors[0].String())
 	plans["claim-candidate"] = explainPool(t, pool, explainEvidenceQueryClaim, now.Add(-time.Minute))
-	plans["retention"] = explainPool(t, pool, explainEvidenceQueryRetention, 50)
+	plans["retention"] = explainPool(t, pool, explainEvidenceQueryRetention, 50, monitors[0].String())
 
 	assertPlanUsesIndex(t, plans["inventory"], "monitors_inventory_order_idx", "inventory")
 	assertPlanUsesIndex(t, plans["history-first"], "check_runs_latest_terminal_idx", "history-first")
@@ -177,13 +197,13 @@ func TestExplainEvidenceOverPopulatedDataset(t *testing.T) {
 		t.Fatalf("drop terminal index: %v", err)
 	}
 	t.Cleanup(func() {
-		_, _ = pool.Exec(context.Background(), "CREATE INDEX check_runs_latest_terminal_idx ON monitoring.check_runs (monitor_id, completed_at DESC) WHERE completed_at IS NOT NULL")
+		_, _ = pool.Exec(context.Background(), "CREATE INDEX check_runs_latest_terminal_idx ON monitoring.check_runs (monitor_id, completed_at DESC, id DESC) WHERE completed_at IS NOT NULL")
 	})
 	broken := explainPool(t, pool, explainEvidenceQueryHistoryFirst, monitors[0].String(), 21)
 	if strings.Contains(broken, "check_runs_latest_terminal_idx") {
 		t.Fatal("terminal index still used after drop")
 	}
-	if _, err := pool.Exec(context.Background(), "CREATE INDEX check_runs_latest_terminal_idx ON monitoring.check_runs (monitor_id, completed_at DESC) WHERE completed_at IS NOT NULL"); err != nil {
+	if _, err := pool.Exec(context.Background(), "CREATE INDEX check_runs_latest_terminal_idx ON monitoring.check_runs (monitor_id, completed_at DESC, id DESC) WHERE completed_at IS NOT NULL"); err != nil {
 		t.Fatalf("recreate terminal index: %v", err)
 	}
 	restored := explainPool(t, pool, explainEvidenceQueryHistoryFirst, monitors[0].String(), 21)

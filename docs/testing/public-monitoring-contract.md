@@ -51,7 +51,7 @@ The repository-owned semantic checker does not parse YAML and does not replace g
 CI uses:
 
 ~~~text
-Node.js 24.21.0
+Node.js 24.24.0
 @redocly/cli@2.53.3
 OpenAPI 3.1.2
 ~~~
@@ -157,7 +157,7 @@ The `public-contract` GitHub Actions job:
 
 - checks out the exact pull-request head;
 - asserts the checked-out revision;
-- uses Node.js 24.21.0;
+- uses Node.js 24.24.0;
 - verifies Redocly CLI 2.53.3;
 - lints and bundles `contracts/openapi/public.yaml`;
 - runs the semantic negative harness;

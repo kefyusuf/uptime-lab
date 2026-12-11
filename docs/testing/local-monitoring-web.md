@@ -1,6 +1,6 @@
 # Local Monitoring Web Verification
 
-Use exact Node24.21.0 and npm11.19.1 from `apps/web`. The app-local lockfile and `.npmrc` require parity. Run `npm ci`, `npm run check:generated`, `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run check:boundaries`, `npm test`, `npm run build` and `npm audit --audit-level=high`.
+Use exact Node24.24.0 and npm11.19.1 from `apps/web`. The app-local lockfile and `.npmrc` require parity. Run `npm ci`, `npm run check:generated`, `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run check:boundaries`, `npm test`, `npm run build` and `npm audit --audit-level=high`.
 
 Vitest separates Node actual-HTTP gateway/server tests from jsdom component tests. Contract fixtures cover all reasons/raw variants, invalid responses, UTC preservation and cancellation. Component tests cover uncertain creation, independent cards, manual refresh, current Monitor404 precedence and late-response suppression. Boundary, resolved Compose and durable evidence mutation tests run through the root `scripts/ci/*web*.mjs` harnesses.
 

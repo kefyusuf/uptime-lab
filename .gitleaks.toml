@@ -1,0 +1,19 @@
+# Gitleaks configuration for the scheduled secret scan.
+# Allowlist entries are documented false positives only: synthetic test
+# fixtures (fixed hex token, synthetic cursor) and one historical README
+# prose match. Real credentials must never be allowlisted here.
+title = "uptime-lab gitleaks"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Synthetic test fixtures and documented prose false positives"
+regexes = [
+  '''0123456789abcdef0123456789abcdef''',
+  '''default20/max50''',
+  '''MXwyMDI2LTEwLTA1VDAwOjAwOjAwLjEyMzQ1Nlp8MDE4ZjIyZDMtMWQ2YS03Y2MwLWEzN2ItNDZmYzNmYWZkY2Iy''',
+]
+paths = [
+  '''apps/web/\.mimosa/''',
+]

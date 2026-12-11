@@ -145,12 +145,14 @@ jobs:
           internal_contract="$(./scripts/ci/detect-internal-contract-changes.sh "$BASE_SHA" "$HEAD_SHA")"
           checker="$(./scripts/ci/detect-checker-changes.sh "$BASE_SHA" "$HEAD_SHA")"
           web="$(./scripts/ci/detect-web-changes.sh "$BASE_SHA" "$HEAD_SHA")"
-          printf 'local_dev=%s\n' "$local_dev" >> "$GITHUB_OUTPUT"
-          printf 'go_api=%s\n' "$go_api" >> "$GITHUB_OUTPUT"
-          printf 'public_contract=%s\n' "$public_contract" >> "$GITHUB_OUTPUT"
-          printf 'internal_contract=%s\n' "$internal_contract" >> "$GITHUB_OUTPUT"
-          printf 'checker=%s\n' "$checker" >> "$GITHUB_OUTPUT"
-          printf 'web=%s\n' "$web" >> "$GITHUB_OUTPUT"
+          {
+            printf 'local_dev=%s\n' "$local_dev"
+            printf 'go_api=%s\n' "$go_api"
+            printf 'public_contract=%s\n' "$public_contract"
+            printf 'internal_contract=%s\n' "$internal_contract"
+            printf 'checker=%s\n' "$checker"
+            printf 'web=%s\n' "$web"
+          } >> "$GITHUB_OUTPUT"
 
   local-dev:
     name: local-dev
@@ -296,7 +298,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24.21.0'
+          node-version: '24.24.0'
           package-manager-cache: false
 
       - name: Verify public OpenAPI contract
@@ -305,7 +307,7 @@ jobs:
           REDOCLY_SUPPRESS_UPDATE_NOTICE: 'true'
         run: |
           set -euo pipefail
-          test "$(node --version)" = "v24.21.0"
+          test "$(node --version)" = "v24.24.0"
           redocly_version="$(npx --yes @redocly/cli@2.53.3 --version)"
           test "$redocly_version" = "2.53.3"
           npx --yes @redocly/cli@2.53.3 lint --extends=spec contracts/openapi/public.yaml
@@ -337,7 +339,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24.21.0'
+          node-version: '24.24.0'
           package-manager-cache: false
 
       - name: Verify internal OpenAPI contract
@@ -346,7 +348,7 @@ jobs:
           REDOCLY_SUPPRESS_UPDATE_NOTICE: 'true'
         run: |
           set -euo pipefail
-          test "$(node --version)" = "v24.21.0"
+          test "$(node --version)" = "v24.24.0"
           redocly_version="$(npx --yes @redocly/cli@2.53.3 --version)"
           test "$redocly_version" = "2.53.3"
           npx --yes @redocly/cli@2.53.3 lint --extends=spec contracts/openapi/internal.yaml
@@ -427,13 +429,13 @@ jobs:
       - name: Set up pinned Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24.21.0'
+          node-version: '24.24.0'
           package-manager-cache: false
       - name: Install pinned npm and frozen dependencies
         working-directory: apps/web
         run: |
           npm install --global npm@11.19.1
-          test "$(node --version)" = v24.21.0
+          test "$(node --version)" = v24.24.0
           test "$(npm --version)" = 11.19.1
           npm ci
       - name: Verify Web application
