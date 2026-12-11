@@ -41,6 +41,7 @@ Related Documentation
 - [ADR-0005 — Dedicated authenticated internal listener](0005-internal-listener-authentication.md)
 - [ADR-0006 — Completion-scoped retention and bounded claim reconciliation](0006-retention-and-claim-reconciliation.md)
 - [ADR-0007 — Inventory budget, first-item limit, and target URL cap](0007-inventory-budget-and-target-cap.md)
+- [ADR-0008 — Target-edit evidence attribution](0008-target-edit-evidence-attribution.md)
 
 ## ADR Trigger
 
