@@ -257,7 +257,7 @@ func TestRacingDeletesOneCommitsOtherNotFound(t *testing.T) {
 }
 
 func TestReSweepRemovesClaimCommittedBetweenSweepAndLock(t *testing.T) {
-	tracer := newGatingTracer("UPDATE monitoring.check_runs")
+	tracer := newGatingTracer("FOR UPDATE SKIP LOCKED")
 	pool := openGatedIntegrationPool(t, tracer)
 	resetMonitors(t, pool)
 	repository := NewRepository(pool)
@@ -353,7 +353,7 @@ func TestReSweepRemovesClaimCommittedBetweenSweepAndLock(t *testing.T) {
 }
 
 func TestReconciliationOverlapRemainsAtomic(t *testing.T) {
-	tracer := newGatingTracer("UPDATE monitoring.check_runs")
+	tracer := newGatingTracer("FOR UPDATE SKIP LOCKED")
 	pool := openGatedIntegrationPool(t, tracer)
 	resetMonitors(t, pool)
 	repository := NewRepository(pool)
