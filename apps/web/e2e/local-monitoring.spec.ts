@@ -15,7 +15,7 @@ const confirmationStages: Record<
   'confirmation-confirmed': {
     key: 'confirmedAssessment',
     status: 'Unavailable',
-    reason: 'unexpected_http_status',
+    reason: 'Unexpected HTTP status',
   },
   'confirmation-recovering': {
     key: 'recoveringAssessment',
@@ -493,17 +493,17 @@ test('built local monitor journey', async ({ page, request }) => {
           'Open',
         );
         await expect(page.getByTestId('incident-reason')).toHaveText(
-          'unexpected_http_status',
+          'Unexpected HTTP status',
         );
         await expect(
-          entry.locator('time[aria-label="Resolved at"]'),
+          entry.locator('time', { hasText: 'Resolved at:' }),
         ).toHaveCount(0);
         const item = await readIncident();
         expect(item.incidentId).toBe(incidentId);
         expect(item.resolvedAt).toBeUndefined();
         expect(
           await entry
-            .locator('time[aria-label="Opened at"]')
+            .locator('time', { hasText: 'Opened at:' })
             .getAttribute('datetime'),
         ).toBe(item.openedAt);
         saved.durableIncident!.openedIncident = {
@@ -516,7 +516,7 @@ test('built local monitor journey', async ({ page, request }) => {
         await expect(page.getByTestId('incident-open-badge')).toHaveCount(0);
         await expect(page.getByTestId('incident-duration')).toBeVisible();
         await expect(
-          entry.locator('time[aria-label="Resolved at"]'),
+          entry.locator('time', { hasText: 'Resolved at:' }),
         ).toHaveCount(1);
         const item = await readIncident();
         expect(item.incidentId).toBe(incidentId);
@@ -576,16 +576,16 @@ test('built local monitor journey', async ({ page, request }) => {
         await expect(page.getByTestId('incident-open-badge')).toHaveCount(0);
         await expect(page.getByTestId('incident-duration')).toBeVisible();
         await expect(
-          entry.locator('time[aria-label="Resolved at"]'),
+          entry.locator('time', { hasText: 'Resolved at:' }),
         ).toHaveCount(1);
         expect(
           await entry
-            .locator('time[aria-label="Opened at"]')
+            .locator('time', { hasText: 'Opened at:' })
             .getAttribute('datetime'),
         ).toBe(resolved.openedAt);
         expect(
           await entry
-            .locator('time[aria-label="Resolved at"]')
+            .locator('time', { hasText: 'Resolved at:' })
             .getAttribute('datetime'),
         ).toBe(resolved.resolvedAt);
         const item = await readIncident();
