@@ -34,6 +34,8 @@ function validDocument() {
     paths: {
       '/internal/checks/claim': {
         post: {
+          operationId: 'claimDueCheck',
+          security: [{ bearerAuth: [] }],
           responses: {
             '200': {
               description: 'One due check.',
@@ -44,6 +46,8 @@ function validDocument() {
               },
             },
             '204': { description: 'No due work.' },
+            '400': problemResponse(),
+            '401': problemResponse(),
             '405': problemResponse(),
             '500': problemResponse(),
           },
@@ -51,6 +55,8 @@ function validDocument() {
       },
       '/internal/checks/{checkId}/result': {
         put: {
+          operationId: 'submitCheckResult',
+          security: [{ bearerAuth: [] }],
           parameters: [
             {
               name: 'checkId',
@@ -70,8 +76,10 @@ function validDocument() {
           responses: {
             '204': { description: 'Accepted or exact duplicate.' },
             '400': problemResponse(),
+            '401': problemResponse(),
             '404': problemResponse(),
             '409': problemResponse(),
+            '413': problemResponse(),
             '415': problemResponse(),
             '422': problemResponse(),
             '405': problemResponse(),
@@ -81,6 +89,9 @@ function validDocument() {
       },
     },
     components: {
+      securitySchemes: {
+        bearerAuth: { type: 'http', scheme: 'bearer' },
+      },
       schemas: {
         CheckWork: {
           type: 'object',
@@ -99,6 +110,7 @@ function validDocument() {
             { $ref: '#/components/schemas/HttpResponseResult' },
             { $ref: '#/components/schemas/FailureResult' },
           ],
+          discriminator: { propertyName: 'kind' },
         },
         HttpResponseResult: {
           type: 'object',
@@ -132,7 +144,7 @@ function validDocument() {
         },
         Problem: {
           type: 'object',
-          additionalProperties: false,
+          required: ['type', 'title', 'status'],
           properties: {
             type: { type: 'string', format: 'uri-reference' },
             title: { type: 'string' },
@@ -303,13 +315,18 @@ expectReject('failure result gains httpStatus fails', (d) => {
 }, 'FailureResult.properties keys');
 
 expectReject('root security fails', (d) => { d.security = []; }, 'root security must be absent');
-expectReject('operation security fails', (d) => { d.paths['/internal/checks/claim'].post.security = []; }, 'claim operation security must be absent');
-expectReject('securitySchemes fails', (d) => { d.components.securitySchemes = {}; }, 'components.securitySchemes must be absent');
+expectReject('operation security fails', (d) => { d.paths['/internal/checks/claim'].post.security = []; }, 'claim operation security must require bearerAuth');
+expectReject('claim operationId mismatch fails', (d) => { d.paths['/internal/checks/claim'].post.operationId = 'claim'; }, 'claim operationId must be claimDueCheck');
+expectReject('result operationId mismatch fails', (d) => { d.paths['/internal/checks/{checkId}/result'].put.operationId = 'submit'; }, 'result operationId must be submitCheckResult');
+expectReject('securitySchemes fails', (d) => { d.components.securitySchemes = {}; }, 'components.securitySchemes keys');
 expectReject('root servers fails', (d) => { d.servers = [{ url: 'http://api:8080' }]; }, 'root servers must be absent');
 expectReject('extra component schema fails', (d) => { d.components.schemas.Future = { type: 'object' }; }, 'components.schemas keys');
-expectReject('Problem additionalProperties relaxation fails', (d) => {
-  d.components.schemas.Problem.additionalProperties = true;
-}, 'Problem.additionalProperties must be false');
+expectReject('Problem additionalProperties closed fails', (d) => {
+  d.components.schemas.Problem.additionalProperties = false;
+}, 'Problem.additionalProperties must permit RFC 9457 extensions');
+expectReject('Problem required missing fails', (d) => {
+  delete d.components.schemas.Problem.required;
+}, 'Problem.required must be an array');
 
 console.log(`\nInternal contract semantic tests: ${passed} passed, ${failed} failed`);
 if (failed !== 0) process.exit(1);

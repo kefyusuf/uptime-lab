@@ -340,3 +340,42 @@ func TestTargetEditConcurrentLastCommittedWins(t *testing.T) {
 func itoa(value int) string {
 	return strconv.Itoa(value)
 }
+
+// TestTargetEditPreservesIncidentStreakAcrossEdit pins ADR-0008: a Monitor is a
+// continuous logical service, so an edit during a failure streak neither resets
+// the fold nor disturbs an open incident; the next failure (against whichever
+// target was claimed) completes the confirmation.
+func TestTargetEditPreservesIncidentStreakAcrossEdit(t *testing.T) {
+	pool := openIntegrationPool(t)
+	resetMonitors(t, pool)
+	repository := NewRepository(pool)
+
+	base := time.Date(2026, 11, 10, 15, 0, 0, 0, time.UTC)
+	monitorID := mustMonitorID(t, "018f22d3-1d6a-7cc0-a37b-46fc3fafd602")
+	insertExecutionMonitor(t, pool, monitorID, "https://example.com/before-edit", base.Add(-time.Hour))
+
+	completePendingOutcome(t, pool, repository, monitorID, incidentFixtureCheckID(t, 80), incidentFixtureCandidateID(t, 80), base, incidentFailureResult(t))
+	completePendingOutcome(t, pool, repository, monitorID, incidentFixtureCheckID(t, 81), incidentFixtureCandidateID(t, 81), base.Add(time.Minute), incidentFailureResult(t))
+	assertIncidentState(t, pool, monitorID, 2, 0, nil)
+
+	if _, err := repository.EditTarget(context.Background(), monitorID, mustTargetURL(t, "https://example.com/after-edit")); err != nil {
+		t.Fatalf("EditTarget() error = %v", err)
+	}
+	assertIncidentState(t, pool, monitorID, 2, 0, nil)
+
+	thirdCandidate := incidentFixtureCandidateID(t, 82)
+	completePendingOutcome(t, pool, repository, monitorID, incidentFixtureCheckID(t, 82), thirdCandidate, base.Add(2*time.Minute), incidentFailureResult(t))
+	assertIncidentState(t, pool, monitorID, 3, 0, &thirdCandidate)
+	if got := countOpenIncidents(t, pool, monitorID); got != 1 {
+		t.Fatalf("open incidents = %d, want 1", got)
+	}
+
+	// Editing while the incident is open leaves the window untouched.
+	if _, err := repository.EditTarget(context.Background(), monitorID, mustTargetURL(t, "https://example.com/after-edit-2")); err != nil {
+		t.Fatalf("second EditTarget() error = %v", err)
+	}
+	assertIncidentState(t, pool, monitorID, 3, 0, &thirdCandidate)
+	if got := countOpenIncidents(t, pool, monitorID); got != 1 {
+		t.Fatalf("open incidents after second edit = %d, want 1", got)
+	}
+}

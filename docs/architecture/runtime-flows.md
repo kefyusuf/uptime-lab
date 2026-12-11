@@ -4,7 +4,7 @@
 
 **Implementation state:** Public Monitor create/read/list, latest result, current availability with assessment-only confirmation/recovery, pause/resume scheduling, confirmed delete, bounded check-run history, target-URL edit, durable incident history (write-path fold plus bounded read), the internal Go/Rust loop and local browser journey are implemented. Remote exposure, unbounded full CheckRun history, materialized availability history and incident notification remain deferred.
 
-Current availability is exposed by `GET /monitors/{monitorId}/availability` as a read-only assessment of the bounded recent terminal sequence (newest-first, at most five rows). It returns `status`, `reason`, UTC `evaluatedAt`, and terminal `evidence` (`checkId`, `completedAt`). A known Monitor without a terminal result returns `200 unknown/no_result` with evidence omitted; the raw latest-result route retains its empty `204`. Every matched availability response, including errors and `405`, uses `Cache-Control: no-store`; `HEAD` returns `405` with `Allow: GET`. No new persistence, reconciliation, history, or public deployment is introduced.
+Current availability is exposed by `GET /monitors/{monitorId}/availability` as a read-only assessment of the bounded recent terminal sequence (newest-first, at most five rows). It returns `status`, `reason`, UTC `evaluatedAt`, and terminal `evidence` (`checkId`, `completedAt`). A known Monitor without a terminal result returns `200 unknown/no_result` with evidence omitted; the raw latest-result route retains its empty `204`. Every matched availability response, including errors and `405`, uses `Cache-Control: no-store`; `HEAD` returns `405` with `Allow: GET`. The durable incident fold (migration 00005) is separate write-path persistence; this read only aligns an `available` sequence verdict to `unavailable/recovering` while an incident window is open.
 
 ## Purpose
 
@@ -161,8 +161,6 @@ Raw library errors, response bodies, headers, resolved addresses, stack traces, 
 
 A late result is rejected and Go owns the durable `worker_timeout` transition.
 
-## Correlation Context
-
 ## Local Browser Read and Refresh
 
 ```mermaid
@@ -189,9 +187,11 @@ The two CheckIDs may differ. No client-side timer reclassifies status or changes
 
 ## Local inventory read
 
-The start page sends one bounded collection GET through the exact same-origin gateway. Go validates the raw query and canonical persisted cursor before storage. PostgreSQL reads `limit+1` candidates in `(created_at DESC,id DESC)` order using a strict tuple lower bound without finding an anchor row. Oversized targets become metadata markers. Go includes complete items within245760 JSON bytes; continuation names the last included row. Web replaces one20-row page and opens the existing detail route without health fan-out. Refresh resets the anchor; Retry repeats the failed anchor; cancellation/generation checks suppress late responses.
+The start page sends one bounded collection GET through the exact same-origin gateway. Go validates the raw query and canonical persisted cursor before storage. PostgreSQL reads `limit+1` candidates in `(created_at DESC,id DESC)` order using a strict tuple lower bound without finding an anchor row. Oversized targets become metadata markers. Go includes complete items within 245,760 JSON bytes; continuation names the last included row. Web replaces one 20-row page and opens the existing detail route without health fan-out. Refresh resets the anchor; Retry repeats the failed anchor; cancellation/generation checks suppress late responses.
 
-An oversized first item returns the approved500 and blocks that traversal position. Inventory provides local discovery without authorization, snapshot isolation or lifecycle mutation.
+An oversized first item returns the approved 500 and blocks that traversal position. Inventory provides local discovery without authorization, snapshot isolation or lifecycle mutation.
+
+## Correlation Context
 
 CheckID and MonitorID are stable cross-runtime correlation identifiers for the implemented execution path. No tracing backend or concrete distributed-tracing propagation contract is introduced by this milestone.
 

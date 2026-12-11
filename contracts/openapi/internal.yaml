@@ -9,10 +9,13 @@ info:
 paths:
   /internal/checks/claim:
     post:
+      operationId: claimDueCheck
       summary: Claim one due check
       description: >
         Atomically claims at most one due Monitor and returns one bounded work
         description. The request carries no worker identity and has no body.
+      security:
+        - bearerAuth: []
       responses:
         '200':
           description: One due check was claimed.
@@ -22,6 +25,18 @@ paths:
                 $ref: '#/components/schemas/CheckWork'
         '204':
           description: No work is currently due.
+        '400':
+          description: Claim requests must not contain a body.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Missing or invalid checker credentials.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '405':
           description: Method not allowed.
           content:
@@ -36,11 +51,14 @@ paths:
                 $ref: '#/components/schemas/Problem'
   /internal/checks/{checkId}/result:
     put:
+      operationId: submitCheckResult
       summary: Submit one normalized check result
       description: >
         Idempotently terminalizes the pending CheckRun identified by checkId.
         Exact duplicate submissions are successful no-ops; conflicting or late
         submissions are rejected.
+      security:
+        - bearerAuth: []
       parameters:
         - name: checkId
           in: path
@@ -58,6 +76,12 @@ paths:
       responses:
         '204':
           description: Result accepted or exact duplicate already persisted.
+        '401':
+          description: Missing or invalid checker credentials.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '400':
           description: Malformed checkId or malformed request syntax.
           content:
@@ -72,6 +96,12 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '409':
           description: CheckRun expired or already has a conflicting terminal result.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '413':
+          description: Check result body exceeds the size limit.
           content:
             application/problem+json:
               schema:
@@ -101,6 +131,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Shared internal bearer token configured outside the contract.
   schemas:
     CheckWork:
       type: object
@@ -137,6 +172,8 @@ components:
       oneOf:
         - $ref: '#/components/schemas/HttpResponseResult'
         - $ref: '#/components/schemas/FailureResult'
+      discriminator:
+        propertyName: kind
     HttpResponseResult:
       type: object
       additionalProperties: false
@@ -182,7 +219,10 @@ components:
           description: Monotonic duration until terminal failure classification.
     Problem:
       type: object
-      additionalProperties: false
+      required:
+        - type
+        - title
+        - status
       properties:
         type:
           type: string
