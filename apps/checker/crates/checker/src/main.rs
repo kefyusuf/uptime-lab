@@ -51,9 +51,8 @@ fn install_signal_handler(shutdown: &ShutdownToken) -> Result<(), Box<dyn Error>
     let mut signals = Signals::new([SIGTERM, SIGINT])?;
     let signal_shutdown = shutdown.clone();
     std::thread::spawn(move || {
-        for _signal in &mut signals {
+        if signals.wait().next().is_some() {
             signal_shutdown.cancel();
-            break;
         }
     });
     Ok(())
