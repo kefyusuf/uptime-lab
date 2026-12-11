@@ -110,6 +110,31 @@ fn log_format_contains_only_stable_worker_fields() {
     assert!(line.contains("monitor_id=monitor-1"));
     assert!(line.contains("result_kind=timeout"));
     assert!(line.contains("duration_ms=123"));
+    assert!(line.contains("level=info"), "line: {line}");
+    assert!(line.contains("worker_id="), "line: {line}");
+    assert!(line.contains("ts="), "line: {line}");
     assert!(!line.contains("target"));
     assert!(!line.contains("password"));
+}
+
+#[test]
+fn clear_ready_removes_marker_and_is_idempotent() {
+    let marker = temp_marker();
+    let sink = LifecycleEventSink::with_ready_path(marker.clone());
+
+    sink.emit(WorkerEvent {
+        event: "worker_started",
+        check_id: None,
+        monitor_id: None,
+        result_kind: None,
+        duration_ms: None,
+    });
+    assert!(marker.is_file());
+
+    sink.clear_ready();
+    assert!(!marker.exists());
+
+    // Second clear on a missing marker must not panic or log an error.
+    sink.clear_ready();
+    assert!(!marker.exists());
 }

@@ -1,6 +1,15 @@
 #![forbid(unsafe_code)]
 
-use std::{error::Error, fmt, fs, path::PathBuf};
+use std::{
+    error::Error,
+    fmt, fs,
+    path::PathBuf,
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
 
 use checker_core::{EventSink, WorkerEvent};
 use control_plane_client::AuthToken;
@@ -85,9 +94,13 @@ impl fmt::Display for ConfigError {
 
 impl Error for ConfigError {}
 
-#[derive(Clone, Debug)]
+const READY_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
+
+#[derive(Debug)]
 pub struct LifecycleEventSink {
     ready_path: PathBuf,
+    started: AtomicBool,
+    last_refresh: Mutex<Option<Instant>>,
 }
 
 impl LifecycleEventSink {
@@ -98,6 +111,8 @@ impl LifecycleEventSink {
     pub fn with_ready_path(path: impl Into<PathBuf>) -> Self {
         Self {
             ready_path: path.into(),
+            started: AtomicBool::new(false),
+            last_refresh: Mutex::new(None),
         }
     }
 
@@ -106,6 +121,46 @@ impl LifecycleEventSink {
             fs::create_dir_all(parent)?;
         }
         fs::write(&self.ready_path, b"ready\n")
+    }
+
+    /// Remove the readiness marker (shutdown path). Missing files are fine.
+    pub fn clear_ready(&self) {
+        match fs::remove_file(&self.ready_path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                eprintln!(
+                    "event=readiness_marker_failed error_kind={:?}",
+                    error.kind()
+                );
+            }
+        }
+        self.started.store(false, Ordering::SeqCst);
+    }
+
+    fn refresh_ready_if_due(&self) {
+        let due = {
+            let guard = self
+                .last_refresh
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            guard
+                .map(|last| last.elapsed() >= READY_REFRESH_INTERVAL)
+                .unwrap_or(true)
+        };
+        if due {
+            if let Err(error) = self.mark_ready() {
+                eprintln!(
+                    "event=readiness_marker_failed error_kind={:?}",
+                    error.kind()
+                );
+            }
+            let mut guard = self
+                .last_refresh
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            *guard = Some(Instant::now());
+        }
     }
 }
 
@@ -117,21 +172,48 @@ impl Default for LifecycleEventSink {
 
 impl EventSink for LifecycleEventSink {
     fn emit(&self, event: WorkerEvent) {
-        if event.event == "worker_started"
-            && let Err(error) = self.mark_ready()
-        {
-            eprintln!(
-                "event=readiness_marker_failed error_kind={:?}",
-                error.kind()
-            );
+        if event.event == "worker_started" {
+            if let Err(error) = self.mark_ready() {
+                eprintln!(
+                    "event=readiness_marker_failed error_kind={:?}",
+                    error.kind()
+                );
+            }
+            self.started.store(true, Ordering::SeqCst);
+            let mut guard = self
+                .last_refresh
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            *guard = Some(Instant::now());
+        } else if self.started.load(Ordering::SeqCst) {
+            // Heartbeat: worker-loop events refresh the marker, so a wedged
+            // loop stops refreshing and freshness healthchecks fail.
+            self.refresh_ready_if_due();
         }
 
         eprintln!("{}", format_event(&event));
     }
 }
 
+fn event_level(event: &str) -> &'static str {
+    match event {
+        "worker_panic" | "result_delivery_failed" | "result_prepare_failed" => "error",
+        "claim_backoff" | "claim_ambiguous_pause" | "result_retry" => "warn",
+        _ => "info",
+    }
+}
+
 pub fn format_event(event: &WorkerEvent) -> String {
-    let mut fields = vec![format!("event={}", event.event)];
+    let timestamp_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis())
+        .unwrap_or(0);
+    let mut fields = vec![
+        format!("ts={timestamp_ms}"),
+        format!("level={}", event_level(event.event)),
+        format!("worker_id={:?}", std::thread::current().id()),
+        format!("event={}", event.event),
+    ];
 
     if let Some(check_id) = event.check_id.as_deref() {
         fields.push(format!("check_id={check_id}"));

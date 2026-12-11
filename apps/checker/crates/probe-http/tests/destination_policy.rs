@@ -2,6 +2,7 @@ use std::{
     collections::HashMap,
     net::{IpAddr, Ipv4Addr, Ipv6Addr},
     sync::Mutex,
+    time::{Duration, Instant},
 };
 
 use probe_http::{
@@ -31,7 +32,7 @@ impl FixtureResolver {
 }
 
 impl Resolver for FixtureResolver {
-    fn resolve(&self, host: &str) -> Result<Vec<IpAddr>, ResolveError> {
+    fn resolve(&self, host: &str, _deadline: Instant) -> Result<Vec<IpAddr>, ResolveError> {
         self.calls
             .lock()
             .expect("resolver calls lock")
@@ -39,6 +40,10 @@ impl Resolver for FixtureResolver {
 
         self.answers.get(host).cloned().unwrap_or(Err(ResolveError))
     }
+}
+
+fn deadline() -> Instant {
+    Instant::now() + Duration::from_secs(30)
 }
 
 fn policy(resolver: FixtureResolver) -> DestinationPolicy<FixtureResolver> {
@@ -57,7 +62,7 @@ fn assert_rejected(target: &str) {
     let resolver = FixtureResolver::default();
     let policy = policy(resolver);
     let error = policy
-        .validate(target)
+        .validate(target, deadline())
         .expect_err("destination should be rejected");
     assert_eq!(error, DestinationError::PolicyRejected, "target={target}");
 }
@@ -66,7 +71,7 @@ fn validate_hostname(
     resolver: FixtureResolver,
     target: &str,
 ) -> Result<ValidatedDestination, DestinationError> {
-    policy(resolver).validate(target)
+    policy(resolver).validate(target, deadline())
 }
 
 #[test]
@@ -110,9 +115,42 @@ fn rejects_forbidden_ipv6_literals() {
         "http://[fd12:3456::1]/",
         "http://[fe80::1]/",
         "http://[ff02::1]/",
+        // Outside the 2000::/3 global-unicast allowlist.
+        "http://[4000::1]/",
+        // Special-purpose assignments inside 2000::/3.
+        "http://[2001:1::1]/",
+        "http://[2001:1::2]/",
+        "http://[2001:3::1]/",
+        "http://[2001:4:112::1]/",
+        "http://[2620:4f:8000::1]/",
     ] {
         assert_rejected(target);
     }
+}
+
+#[test]
+fn rejects_spaces_and_single_label_hosts() {
+    // Syntax-invalid targets (spaces, single-label hosts, empty labels) are
+    // rejected as InvalidUrl before any DNS resolution is attempted; both
+    // InvalidUrl and PolicyRejected surface as policy_rejected outcomes.
+    let resolver = FixtureResolver::default();
+    let policy = policy(resolver);
+    for target in [
+        "http://example.com/a b",
+        "http://example.com/?x=1 2",
+        "http://redis/",
+        "http://metadata/",
+        "http://example..com/",
+    ] {
+        assert!(
+            policy.validate(target, deadline()).is_err(),
+            "target={target} should be rejected"
+        );
+    }
+    assert!(
+        policy.resolver().calls().is_empty(),
+        "invalid targets must not trigger DNS resolution"
+    );
 }
 
 #[test]
@@ -121,7 +159,7 @@ fn ipv4_mapped_ipv6_is_classified_as_effective_ipv4() {
     assert_rejected("http://[::ffff:169.254.169.254]/");
 
     let validated = policy(FixtureResolver::default())
-        .validate("https://[::ffff:8.8.8.8]/")
+        .validate("https://[::ffff:8.8.8.8]/", deadline())
         .expect("public mapped IPv4 should be allowed");
 
     assert_eq!(validated.addresses(), &[v4("8.8.8.8")]);
@@ -133,13 +171,13 @@ fn allows_public_ipv4_and_ipv6_literals_without_dns() {
     let policy = policy(resolver);
 
     let ipv4 = policy
-        .validate("http://8.8.8.8/")
+        .validate("http://8.8.8.8/", deadline())
         .expect("public IPv4 should be allowed");
     assert_eq!(ipv4.addresses(), &[v4("8.8.8.8")]);
     assert_eq!(ipv4.port(), 80);
 
     let ipv6 = policy
-        .validate("https://[2606:4700:4700::1111]/")
+        .validate("https://[2606:4700:4700::1111]/", deadline())
         .expect("public IPv6 should be allowed");
     assert_eq!(ipv6.addresses(), &[v6("2606:4700:4700::1111")]);
     assert_eq!(ipv6.port(), 443);
@@ -161,7 +199,7 @@ fn hostname_resolution_is_single_pass_deduplicated_and_order_preserving() {
     let policy = policy(resolver);
 
     let validated = policy
-        .validate("https://example.com/path")
+        .validate("https://example.com/path", deadline())
         .expect("public answer set should be allowed");
 
     assert_eq!(
@@ -180,7 +218,7 @@ fn any_forbidden_dns_answer_rejects_the_entire_hop() {
     let policy = policy(resolver);
 
     assert_eq!(
-        policy.validate("https://mixed.example/"),
+        policy.validate("https://mixed.example/", deadline()),
         Err(DestinationError::PolicyRejected)
     );
     assert_eq!(policy.resolver().calls(), vec!["mixed.example"]);
@@ -190,13 +228,13 @@ fn any_forbidden_dns_answer_rejects_the_entire_hop() {
 fn empty_and_failed_dns_resolution_are_dns_failures() {
     let empty = policy(FixtureResolver::default().with_answer("empty.example", vec![]));
     assert_eq!(
-        empty.validate("https://empty.example/"),
+        empty.validate("https://empty.example/", deadline()),
         Err(DestinationError::DnsFailure)
     );
 
     let failed = policy(FixtureResolver::default().with_failure("failed.example"));
     assert_eq!(
-        failed.validate("https://failed.example/"),
+        failed.validate("https://failed.example/", deadline()),
         Err(DestinationError::DnsFailure)
     );
 }
@@ -218,7 +256,7 @@ fn rejects_unsupported_schemes_userinfo_and_non_default_ports() {
     ] {
         let policy = policy(public());
         assert_eq!(
-            policy.validate(target),
+            policy.validate(target, deadline()),
             Err(DestinationError::PolicyRejected),
             "target={target}"
         );
@@ -248,10 +286,10 @@ fn redirect_revalidates_relative_target_and_resolves_again() {
     let policy = policy(resolver);
 
     let initial = policy
-        .validate("http://example.com/a/b")
+        .validate("http://example.com/a/b", deadline())
         .expect("initial target should validate");
     let redirected = policy
-        .validate_redirect(&initial, "../next?x=1", 0)
+        .validate_redirect(&initial, "../next?x=1", 0, deadline())
         .expect("relative redirect should validate");
 
     assert_eq!(redirected.url(), "http://example.com/next?x=1");
@@ -268,18 +306,18 @@ fn redirect_rejects_https_downgrade_but_allows_http_upgrade() {
     let policy = policy(resolver);
 
     let https = policy
-        .validate("https://example.com/start")
+        .validate("https://example.com/start", deadline())
         .expect("initial HTTPS target should validate");
     assert_eq!(
-        policy.validate_redirect(&https, "http://example.com/down", 0),
+        policy.validate_redirect(&https, "http://example.com/down", 0, deadline()),
         Err(DestinationError::PolicyRejected)
     );
 
     let http = policy
-        .validate("http://example.com/start")
+        .validate("http://example.com/start", deadline())
         .expect("initial HTTP target should validate");
     let upgraded = policy
-        .validate_redirect(&http, "https://example.com/up", 0)
+        .validate_redirect(&http, "https://example.com/up", 0, deadline())
         .expect("HTTP to HTTPS upgrade should validate");
     assert_eq!(upgraded.scheme(), "https");
 }
@@ -292,11 +330,11 @@ fn redirect_target_gets_fresh_destination_policy() {
     let policy = policy(resolver);
 
     let initial = policy
-        .validate("https://public.example/")
+        .validate("https://public.example/", deadline())
         .expect("initial public target should validate");
 
     assert_eq!(
-        policy.validate_redirect(&initial, "https://private.example/", 0),
+        policy.validate_redirect(&initial, "https://private.example/", 0, deadline()),
         Err(DestinationError::PolicyRejected)
     );
     assert_eq!(
@@ -310,21 +348,21 @@ fn redirect_limit_is_three() {
     let resolver = FixtureResolver::default().with_answer("example.com", vec![v4("8.8.8.8")]);
     let policy = policy(resolver);
     let initial = policy
-        .validate("https://example.com/start")
+        .validate("https://example.com/start", deadline())
         .expect("initial target should validate");
 
     policy
-        .validate_redirect(&initial, "/one", 0)
+        .validate_redirect(&initial, "/one", 0, deadline())
         .expect("first redirect should be allowed");
     policy
-        .validate_redirect(&initial, "/two", 1)
+        .validate_redirect(&initial, "/two", 1, deadline())
         .expect("second redirect should be allowed");
     policy
-        .validate_redirect(&initial, "/three", 2)
+        .validate_redirect(&initial, "/three", 2, deadline())
         .expect("third redirect should be allowed");
 
     assert_eq!(
-        policy.validate_redirect(&initial, "/four", 3),
+        policy.validate_redirect(&initial, "/four", 3, deadline()),
         Err(DestinationError::PolicyRejected)
     );
 }
@@ -334,18 +372,26 @@ fn malformed_urls_and_redirect_locations_are_not_treated_as_dns_failures() {
     let malformed_policy = policy(FixtureResolver::default());
 
     assert_eq!(
-        malformed_policy.validate("not a URL"),
+        malformed_policy.validate("not a URL", deadline()),
         Err(DestinationError::InvalidUrl)
     );
 
     let resolver = FixtureResolver::default().with_answer("example.com", vec![v4("8.8.8.8")]);
     let redirect_policy = policy(resolver);
     let initial = redirect_policy
-        .validate("https://example.com/")
+        .validate("https://example.com/", deadline())
         .expect("initial target should validate");
 
     assert_eq!(
-        redirect_policy.validate_redirect(&initial, "http://[::1", 0),
+        redirect_policy.validate_redirect(&initial, "http://[::1", 0, deadline()),
+        Err(DestinationError::InvalidUrl)
+    );
+    assert_eq!(
+        redirect_policy.validate_redirect(&initial, "/next step", 0, deadline()),
+        Err(DestinationError::InvalidUrl)
+    );
+    assert_eq!(
+        redirect_policy.validate_redirect(&initial, "http://redis/", 0, deadline()),
         Err(DestinationError::InvalidUrl)
     );
 }

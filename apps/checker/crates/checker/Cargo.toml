@@ -9,3 +9,4 @@ license.workspace = true
 checker-core = { path = "../checker-core" }
 control-plane-client = { path = "../control-plane-client" }
 probe-http = { path = "../probe-http" }
+signal-hook = "0.4.6"

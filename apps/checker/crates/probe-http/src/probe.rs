@@ -1,7 +1,8 @@
 use std::{
     io::{self, Read, Write},
     net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs},
-    sync::Arc,
+    sync::{Arc, mpsc},
+    thread,
     time::{Duration, Instant},
 };
 
@@ -56,11 +57,29 @@ pub enum ProbeResult {
 pub struct SystemResolver;
 
 impl Resolver for SystemResolver {
-    fn resolve(&self, host: &str) -> Result<Vec<IpAddr>, ResolveError> {
-        (host, 0)
-            .to_socket_addrs()
-            .map(|addresses| addresses.map(|address| address.ip()).collect())
-            .map_err(|_| ResolveError)
+    fn resolve(&self, host: &str, deadline: Instant) -> Result<Vec<IpAddr>, ResolveError> {
+        // `to_socket_addrs` is blocking with no cancellation API, so run it on
+        // a side thread and bound only the caller's wait. A timed-out thread
+        // stays blocked inside the OS resolver until it returns; the caller
+        // (and the probe deadline) never waits on it.
+        let owned_host = host.to_string();
+        let (sender, receiver) = mpsc::channel();
+        thread::spawn(move || {
+            let result = (owned_host.as_str(), 0).to_socket_addrs().map(|addresses| {
+                addresses
+                    .map(|address| address.ip())
+                    .collect::<Vec<IpAddr>>()
+            });
+            let _ = sender.send(result);
+        });
+        let remaining = deadline
+            .checked_duration_since(Instant::now())
+            .filter(|remaining| !remaining.is_zero())
+            .ok_or(ResolveError)?;
+        match receiver.recv_timeout(remaining) {
+            Ok(Ok(addresses)) => Ok(addresses),
+            _ => Err(ResolveError),
+        }
     }
 }
 
@@ -136,13 +155,18 @@ where
 }
 
 pub(crate) trait HopPolicy {
-    fn validate(&self, target: &str) -> Result<ValidatedDestination, DestinationError>;
+    fn validate(
+        &self,
+        target: &str,
+        deadline: Instant,
+    ) -> Result<ValidatedDestination, DestinationError>;
 
     fn validate_redirect(
         &self,
         current: &ValidatedDestination,
         location: &str,
         redirects_followed: u8,
+        deadline: Instant,
     ) -> Result<ValidatedDestination, DestinationError>;
 }
 
@@ -150,8 +174,12 @@ impl<R> HopPolicy for DestinationPolicy<R>
 where
     R: Resolver,
 {
-    fn validate(&self, target: &str) -> Result<ValidatedDestination, DestinationError> {
-        DestinationPolicy::validate(self, target)
+    fn validate(
+        &self,
+        target: &str,
+        deadline: Instant,
+    ) -> Result<ValidatedDestination, DestinationError> {
+        DestinationPolicy::validate(self, target, deadline)
     }
 
     fn validate_redirect(
@@ -159,8 +187,9 @@ where
         current: &ValidatedDestination,
         location: &str,
         redirects_followed: u8,
+        deadline: Instant,
     ) -> Result<ValidatedDestination, DestinationError> {
-        DestinationPolicy::validate_redirect(self, current, location, redirects_followed)
+        DestinationPolicy::validate_redirect(self, current, location, redirects_followed, deadline)
     }
 }
 
@@ -230,7 +259,7 @@ where
         let started = Instant::now();
         let deadline = started + self.timeout;
 
-        let mut destination = match self.policy.validate(target) {
+        let mut destination = match self.policy.validate(target, deadline) {
             Ok(destination) => destination,
             Err(error) => return destination_failure(started, error),
         };
@@ -245,14 +274,15 @@ where
             if is_redirect_status(head.status)
                 && let Some(location) = head.location.as_deref()
             {
-                destination =
-                    match self
-                        .policy
-                        .validate_redirect(&destination, location, redirects_followed)
-                    {
-                        Ok(destination) => destination,
-                        Err(error) => return destination_failure(started, error),
-                    };
+                destination = match self.policy.validate_redirect(
+                    &destination,
+                    location,
+                    redirects_followed,
+                    deadline,
+                ) {
+                    Ok(destination) => destination,
+                    Err(error) => return destination_failure(started, error),
+                };
                 redirects_followed = redirects_followed.saturating_add(1);
                 continue;
             }
@@ -300,9 +330,15 @@ where
         deadline: Instant,
     ) -> Result<DeadlineStream, HopError> {
         let mut saw_timeout = false;
+        let addresses = destination.addresses();
 
-        for address in destination.addresses() {
-            let remaining = remaining(deadline).map_err(|_| HopError::Timeout)?;
+        for (index, address) in addresses.iter().enumerate() {
+            let total_remaining = remaining(deadline).map_err(|_| HopError::Timeout)?;
+            // Fair-share the remaining budget across untried addresses so a
+            // blackholed first address cannot consume the whole deadline
+            // before later addresses are attempted.
+            let attempts_left = u32::try_from(addresses.len() - index).unwrap_or(u32::MAX);
+            let remaining = total_remaining / attempts_left.max(1);
             let socket = SocketAddr::new(*address, destination.port());
 
             match self.connector.connect(socket, remaining) {
@@ -392,32 +428,72 @@ fn send_request_and_read_head(
         .flush()
         .map_err(|error| classify_protocol_io(error, deadline))?;
 
-    read_response_head(&mut stream, deadline)
-}
-
-fn read_response_head(stream: &mut impl Read, deadline: Instant) -> Result<ResponseHead, HopError> {
-    let mut bytes = Vec::with_capacity(1024);
-    let mut byte = [0_u8; 1];
-
+    let mut reader = HeadReader::default();
+    let mut interim_seen = 0_u32;
     loop {
-        if bytes.len() >= MAX_HEADER_BYTES {
-            return Err(HopError::Protocol);
-        }
-
-        remaining(deadline).map_err(|_| HopError::Timeout)?;
-        let read = stream
-            .read(&mut byte)
-            .map_err(|error| classify_protocol_io(error, deadline))?;
-
-        if read == 0 {
-            return Err(HopError::Protocol);
-        }
-
-        bytes.push(byte[0]);
-        if bytes.ends_with(b"\r\n\r\n") {
-            return parse_response_head(&bytes);
+        let head = reader.read_head(&mut stream, deadline)?;
+        match head.status {
+            101 => return Err(HopError::Protocol),
+            100..=199 => {
+                // Interim responses (e.g. 103 Early Hints) precede the final
+                // response on the same connection; keep reading heads within
+                // the same cumulative header budget.
+                interim_seen += 1;
+                if interim_seen > MAX_INTERIM_HEADS {
+                    return Err(HopError::Protocol);
+                }
+            }
+            _ => return Ok(head),
         }
     }
+}
+
+const MAX_INTERIM_HEADS: u32 = 4;
+
+/// Buffered response-head reader: fills 8 KiB at a time and carries bytes
+/// past one head over to the next, so interim heads and the final head share
+/// one connection without 1-byte reads or lost bytes.
+#[derive(Default)]
+struct HeadReader {
+    carry: Vec<u8>,
+    total_head_bytes: usize,
+}
+
+impl HeadReader {
+    fn read_head(
+        &mut self,
+        stream: &mut impl Read,
+        deadline: Instant,
+    ) -> Result<ResponseHead, HopError> {
+        let mut buffer = [0_u8; 8192];
+        loop {
+            if let Some(end) = find_header_end(&self.carry) {
+                let head_len = end + 4;
+                self.total_head_bytes += head_len;
+                if self.total_head_bytes > MAX_HEADER_BYTES {
+                    return Err(HopError::Protocol);
+                }
+                let head: Vec<u8> = self.carry.drain(..head_len).collect();
+                return parse_response_head(&head);
+            }
+            if self.total_head_bytes + self.carry.len() >= MAX_HEADER_BYTES {
+                return Err(HopError::Protocol);
+            }
+
+            remaining(deadline).map_err(|_| HopError::Timeout)?;
+            let read = stream
+                .read(&mut buffer)
+                .map_err(|error| classify_protocol_io(error, deadline))?;
+            if read == 0 {
+                return Err(HopError::Protocol);
+            }
+            self.carry.extend_from_slice(&buffer[..read]);
+        }
+    }
+}
+
+fn find_header_end(bytes: &[u8]) -> Option<usize> {
+    bytes.windows(4).position(|window| window == b"\r\n\r\n")
 }
 
 fn parse_response_head(bytes: &[u8]) -> Result<ResponseHead, HopError> {

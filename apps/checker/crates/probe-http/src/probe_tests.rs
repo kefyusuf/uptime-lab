@@ -4,7 +4,7 @@ use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener},
     sync::{Arc, Mutex},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use checker_core::{Probe, ProbeOutcome, WorkItem};
@@ -43,7 +43,7 @@ impl FixtureResolver {
 }
 
 impl Resolver for FixtureResolver {
-    fn resolve(&self, host: &str) -> Result<Vec<IpAddr>, ResolveError> {
+    fn resolve(&self, host: &str, _deadline: Instant) -> Result<Vec<IpAddr>, ResolveError> {
         self.calls
             .lock()
             .expect("resolver calls")
@@ -66,7 +66,11 @@ impl<R> HopPolicy for TestPolicy<R>
 where
     R: Resolver,
 {
-    fn validate(&self, target: &str) -> Result<ValidatedDestination, DestinationError> {
+    fn validate(
+        &self,
+        target: &str,
+        _deadline: Instant,
+    ) -> Result<ValidatedDestination, DestinationError> {
         ValidatedDestination::test_validate(target, &self.resolver)
     }
 
@@ -75,6 +79,7 @@ where
         current: &ValidatedDestination,
         location: &str,
         redirects_followed: u8,
+        _deadline: Instant,
     ) -> Result<ValidatedDestination, DestinationError> {
         current.test_redirect(location, redirects_followed, &self.resolver)
     }
@@ -339,20 +344,18 @@ fn post_connect_protocol_failure_stops_fallback() {
 }
 
 #[test]
-fn final_response_uses_get_host_and_consumes_no_body_bytes() {
+fn final_response_uses_get_host_without_requiring_body_bytes() {
     let resolver = FixtureResolver::default()
         .with_answer("fixture.test", vec![IpAddr::V4(Ipv4Addr::LOCALHOST)]);
-    let raw = response(200, &[("Content-Length", "4")], b"BODY");
-    let header_len = raw
-        .windows(4)
-        .position(|window| window == b"\r\n\r\n")
-        .unwrap()
-        + 4;
-    let reads = Arc::new(Mutex::new(0));
+    // Head only: the stream ends right after the header block even though
+    // Content-Length promises a body. Buffered reads may over-read past the
+    // head on a live connection, but the final status must never depend on
+    // body bytes being present.
+    let raw = response(200, &[("Content-Length", "4")], b"");
     let writes = Arc::new(Mutex::new(Vec::new()));
     let connector = RecordingConnector::new(vec![Behavior::Stream(
         raw,
-        Arc::clone(&reads),
+        Arc::new(Mutex::new(0)),
         Arc::clone(&writes),
     )]);
     let engine = fixture_engine(TestPolicy::new(resolver), connector);
@@ -361,12 +364,29 @@ fn final_response_uses_get_host_and_consumes_no_body_bytes() {
         engine.execute("http://fixture.test:18080/health?region=eu"),
         ProbeResult::HttpResponse { status: 200, .. }
     ));
-    assert_eq!(*reads.lock().expect("reads"), header_len);
 
     let request = String::from_utf8(writes.lock().expect("writes").clone()).expect("request UTF-8");
     assert!(request.starts_with("GET /health?region=eu HTTP/1.1\r\n"));
     assert!(request.contains("\r\nHost: fixture.test:18080\r\n"));
     assert!(request.contains("\r\nConnection: close\r\n"));
+}
+
+#[test]
+fn interim_1xx_responses_are_skipped_until_final_head() {
+    let resolver = FixtureResolver::default()
+        .with_answer("fixture.test", vec![IpAddr::V4(Ipv4Addr::LOCALHOST)]);
+    let raw = b"HTTP/1.1 103 Early Hints\r\nLink: </style.css>; rel=preload\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".to_vec();
+    let connector = RecordingConnector::new(vec![Behavior::Stream(
+        raw,
+        Arc::new(Mutex::new(0)),
+        Arc::new(Mutex::new(Vec::new())),
+    )]);
+    let engine = fixture_engine(TestPolicy::new(resolver), connector);
+
+    assert!(matches!(
+        engine.execute("http://fixture.test:18080/"),
+        ProbeResult::HttpResponse { status: 200, .. }
+    ));
 }
 
 #[test]

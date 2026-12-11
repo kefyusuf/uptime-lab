@@ -139,7 +139,7 @@ grep -Fqx '    init: true' <<<"$CHECKER_BLOCK" || fail "checker must enable init
 grep -Fqx '    read_only: true' <<<"$CHECKER_BLOCK" || fail "checker must be read-only"
 grep -Fqx '      - /run/uptime-lab:uid=10001,gid=10001,mode=0700' <<<"$CHECKER_BLOCK" || fail "checker tmpfs readiness contract is missing"
 grep -Fqx '    healthcheck:' <<<"$CHECKER_BLOCK" || fail "checker healthcheck is missing"
-grep -Fqx '      test: ["CMD-SHELL", "test -f /run/uptime-lab/ready"]' <<<"$CHECKER_BLOCK" || fail "checker healthcheck must evaluate readiness marker"
+grep -Fqx '      test: ["CMD-SHELL", "find /run/uptime-lab/ready -mmin -1 2>/dev/null | grep -q ."]' <<<"$CHECKER_BLOCK" || fail "checker healthcheck must evaluate readiness marker freshness"
 grep -Fqx '    depends_on:' <<<"$CHECKER_BLOCK" || fail "checker dependency is missing"
 grep -Fqx '      api:' <<<"$CHECKER_BLOCK" || fail "checker must depend on api"
 grep -Fqx '        condition: service_healthy' <<<"$CHECKER_BLOCK" || fail "checker must wait for healthy api"

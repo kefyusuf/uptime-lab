@@ -4,6 +4,7 @@ use std::{
     io::{self, Read, Write},
     net::{SocketAddr, TcpStream, ToSocketAddrs},
     sync::Arc,
+    thread,
     time::{Duration, Instant},
 };
 
@@ -12,6 +13,12 @@ use checker_core::ShutdownToken;
 const IO_SLICE: Duration = Duration::from_millis(50);
 const MAX_RESPONSE_HEAD: usize = 32 * 1024;
 const MAX_RESPONSE_BODY: usize = 64 * 1024;
+// Chunked framing overhead bound: 1-byte chunks need ~9 bytes of framing
+// each, so raw chunked input may legitimately reach several times the
+// decoded cap. Decoding still enforces MAX_RESPONSE_BODY on the output.
+const MAX_CHUNKED_RAW: usize = MAX_RESPONSE_BODY * 8;
+const MAX_INTERIM_HEADS: u32 = 4;
+const STARTUP_RESOLVE_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct HttpRequest {
@@ -131,7 +138,9 @@ impl StdHttpTransport {
         }
 
         let (host, port, host_header) = parse_authority(authority)?;
-        let addresses = resolve_addresses(&host, port).map_err(|_| ClientConfigError::Resolve)?;
+        let resolve_deadline = Instant::now() + STARTUP_RESOLVE_TIMEOUT;
+        let addresses = resolve_addresses(&host, port, resolve_deadline)
+            .map_err(|_| ClientConfigError::Resolve)?;
         if addresses.is_empty() {
             return Err(ClientConfigError::Resolve);
         }
@@ -177,9 +186,25 @@ impl Transport for StdHttpTransport {
         };
         let bytes = encode_request(request, &self.host_header);
         let sent = write_with_deadline(&mut stream, &bytes, deadline, shutdown)?;
-        let (head, body_prefix) = read_response_head(&mut stream, deadline, shutdown)
+        let (mut head, mut body_prefix) = read_response_head(&mut stream, &[], deadline, shutdown)
             .map_err(|error| after_send(error, sent))?;
-        let parsed = parse_response_head(&head).map_err(|_| TransportError::Protocol)?;
+        let mut parsed = parse_response_head(&head).map_err(|_| TransportError::Protocol)?;
+        let mut interim_seen = 0_u32;
+        while (100..=199).contains(&parsed.status) {
+            if parsed.status == 101 {
+                return Err(TransportError::Protocol);
+            }
+            interim_seen += 1;
+            if interim_seen > MAX_INTERIM_HEADS {
+                return Err(TransportError::Protocol);
+            }
+            let (next_head, next_prefix) =
+                read_response_head(&mut stream, &body_prefix, deadline, shutdown)
+                    .map_err(|error| after_send(error, sent))?;
+            head = next_head;
+            body_prefix = next_prefix;
+            parsed = parse_response_head(&head).map_err(|_| TransportError::Protocol)?;
+        }
 
         let body = if parsed.status == 200 {
             read_response_body(
@@ -208,8 +233,8 @@ impl StdHttpTransport {
         deadline: Instant,
         shutdown: &ShutdownToken,
     ) -> Result<TcpStream, TransportError> {
-        let addresses =
-            resolve_addresses(&self.host, self.port).map_err(|_| TransportError::BeforeSend)?;
+        let addresses = resolve_addresses(&self.host, self.port, deadline)
+            .map_err(|_| TransportError::BeforeSend)?;
         if addresses.is_empty() {
             return Err(TransportError::BeforeSend);
         }
@@ -217,12 +242,16 @@ impl StdHttpTransport {
         let mut saw_timeout = false;
 
         loop {
-            for address in &addresses {
+            for (index, address) in addresses.iter().enumerate() {
                 if shutdown.is_cancelled() {
                     return Err(TransportError::Cancelled);
                 }
-                let remaining = remaining(deadline)?;
-                let slice = remaining.min(IO_SLICE);
+                let total_remaining = remaining(deadline)?;
+                // Fair-share the remaining budget across untried addresses.
+                // Slicing a single handshake at 50 ms (the previous behavior)
+                // aborted every connect on paths with RTT above the slice.
+                let attempts_left = u32::try_from(addresses.len() - index).unwrap_or(u32::MAX);
+                let slice = total_remaining / attempts_left.max(1);
 
                 match TcpStream::connect_timeout(address, slice) {
                     Ok(stream) => return Ok(stream),
@@ -243,9 +272,27 @@ impl StdHttpTransport {
     }
 }
 
-fn resolve_addresses(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
+fn resolve_addresses(host: &str, port: u16, deadline: Instant) -> io::Result<Vec<SocketAddr>> {
+    // Blocking DNS has no cancellation API: run it on a side thread and
+    // bound the caller's wait by the operation deadline (see probe-http).
+    let owned_host = host.to_string();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let result = (owned_host.as_str(), port)
+            .to_socket_addrs()
+            .map(|addresses| addresses.collect::<Vec<SocketAddr>>());
+        let _ = sender.send(result);
+    });
+    let wait = deadline
+        .checked_duration_since(Instant::now())
+        .filter(|wait| !wait.is_zero())
+        .ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "DNS deadline elapsed"))?;
+    let resolved = receiver
+        .recv_timeout(wait)
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "DNS deadline elapsed"))??;
+
     let mut addresses = Vec::new();
-    for address in (host, port).to_socket_addrs()? {
+    for address in resolved {
         if !addresses.contains(&address) {
             addresses.push(address);
         }
@@ -369,15 +416,28 @@ fn write_with_deadline(
 
 fn read_response_head(
     stream: &mut TcpStream,
+    initial: &[u8],
     deadline: Instant,
     shutdown: &ShutdownToken,
 ) -> Result<(Vec<u8>, Vec<u8>), TransportError> {
     let mut bytes = Vec::with_capacity(1024);
+    bytes.extend_from_slice(initial);
     let mut buffer = [0_u8; 1024];
 
     loop {
         if shutdown.is_cancelled() {
             return Err(TransportError::Cancelled);
+        }
+        if bytes.len() > MAX_RESPONSE_HEAD {
+            return Err(TransportError::Protocol);
+        }
+        if let Some(end) = find_header_end(&bytes) {
+            if end + 4 > MAX_RESPONSE_HEAD {
+                return Err(TransportError::Protocol);
+            }
+            let body = bytes.split_off(end + 4);
+            bytes.truncate(end + 4);
+            return Ok((bytes, body));
         }
         if bytes.len() >= MAX_RESPONSE_HEAD {
             return Err(TransportError::Protocol);
@@ -410,6 +470,29 @@ fn read_response_body(
     deadline: Instant,
     shutdown: &ShutdownToken,
 ) -> Result<Vec<u8>, TransportError> {
+    // Transfer-Encoding takes precedence over Content-Length (RFC 9112 §6.1);
+    // a chunked body must be decoded, and any other final coding (or chunked
+    // in a non-final position) is a protocol error.
+    let transfer_codings: Vec<String> = headers
+        .iter()
+        .filter(|(name, _)| name.eq_ignore_ascii_case("transfer-encoding"))
+        .flat_map(|(_, value)| value.split(','))
+        .map(|token| token.trim().to_ascii_lowercase())
+        .filter(|token| !token.is_empty())
+        .collect();
+    if !transfer_codings.is_empty() {
+        if transfer_codings
+            .iter()
+            .take(transfer_codings.len() - 1)
+            .any(|coding| coding == "chunked")
+            || transfer_codings.last().map(String::as_str) != Some("chunked")
+        {
+            return Err(TransportError::Protocol);
+        }
+        let raw = read_to_eof(stream, body, MAX_CHUNKED_RAW, deadline, shutdown)?;
+        return decode_chunked(&raw);
+    }
+
     let content_length = header(headers, "content-length")
         .map(|value| value.parse::<usize>().map_err(|_| TransportError::Protocol))
         .transpose()?;
@@ -440,12 +523,22 @@ fn read_response_body(
         return Ok(body);
     }
 
+    read_to_eof(stream, body, MAX_RESPONSE_BODY, deadline, shutdown)
+}
+
+fn read_to_eof(
+    stream: &mut TcpStream,
+    mut body: Vec<u8>,
+    cap: usize,
+    deadline: Instant,
+    shutdown: &ShutdownToken,
+) -> Result<Vec<u8>, TransportError> {
     let mut buffer = [0_u8; 1024];
     loop {
         if shutdown.is_cancelled() {
             return Err(TransportError::Cancelled);
         }
-        if body.len() > MAX_RESPONSE_BODY {
+        if body.len() > cap {
             return Err(TransportError::Protocol);
         }
 
@@ -456,7 +549,7 @@ fn read_response_body(
             Ok(0) => return Ok(body),
             Ok(read) => {
                 body.extend_from_slice(&buffer[..read]);
-                if body.len() > MAX_RESPONSE_BODY {
+                if body.len() > cap {
                     return Err(TransportError::Protocol);
                 }
             }
@@ -464,6 +557,54 @@ fn read_response_body(
             Err(_) => return Err(TransportError::AfterSend),
         }
     }
+}
+
+/// Decode a `Transfer-Encoding: chunked` body: hex chunk-size lines with
+/// optional extensions, exact chunk bytes followed by CRLF, and a trailer
+/// section terminated by an empty line. Output is capped at
+/// MAX_RESPONSE_BODY.
+fn decode_chunked(raw: &[u8]) -> Result<Vec<u8>, TransportError> {
+    let mut output = Vec::new();
+    let mut position = 0_usize;
+
+    loop {
+        let line_end = find_crlf(&raw[position..]).ok_or(TransportError::Protocol)? + position;
+        let size_line =
+            std::str::from_utf8(&raw[position..line_end]).map_err(|_| TransportError::Protocol)?;
+        let size_token = size_line.split(';').next().unwrap_or("").trim();
+        if size_token.is_empty() || !size_token.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err(TransportError::Protocol);
+        }
+        let chunk_size =
+            usize::from_str_radix(size_token, 16).map_err(|_| TransportError::Protocol)?;
+        position = line_end + 2;
+
+        if chunk_size == 0 {
+            // Optional trailer lines until the empty line.
+            loop {
+                let trailer_end =
+                    find_crlf(&raw[position..]).ok_or(TransportError::Protocol)? + position;
+                if trailer_end == position {
+                    return Ok(output);
+                }
+                position = trailer_end + 2;
+            }
+        }
+
+        if output.len() + chunk_size > MAX_RESPONSE_BODY || position + chunk_size + 2 > raw.len() {
+            return Err(TransportError::Protocol);
+        }
+        output.extend_from_slice(&raw[position..position + chunk_size]);
+        position += chunk_size;
+        if &raw[position..position + 2] != b"\r\n" {
+            return Err(TransportError::Protocol);
+        }
+        position += 2;
+    }
+}
+
+fn find_crlf(bytes: &[u8]) -> Option<usize> {
+    bytes.windows(2).position(|window| window == b"\r\n")
 }
 
 struct ParsedResponseHead {
