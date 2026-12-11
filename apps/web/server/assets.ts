@@ -89,7 +89,13 @@ export function serveAsset(
     path.split('/').some((part) => part === '.' || part === '..')
   )
     return false;
-  const shell = path === '/' || /^\/monitors\/[A-Za-z0-9-]+$/.test(path);
+  const shell =
+    path === '/' ||
+    path === '/monitors' ||
+    path === '/incidents' ||
+    path === '/system' ||
+    path === '/login' ||
+    /^\/monitors\/[A-Za-z0-9-]+$/.test(path);
   const asset = index.files.get(path);
   if (!shell && !asset) return false;
   if (req.method !== 'GET' && req.method !== 'HEAD') {

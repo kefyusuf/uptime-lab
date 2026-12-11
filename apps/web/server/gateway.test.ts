@@ -634,17 +634,11 @@ describe('actual HTTP gateway', () => {
     expect(upstreamId).toMatch(/^[0-9a-f]{32}$/);
     expect(result.headers['x-request-id']).toBe(upstreamId);
   });
-  it('injects the configured public API token upstream only', async () => {
-    const token = 'gateway-token-0123456789abcdef0123';
-    await new Promise<void>((resolve) => gateway.close(() => resolve()));
-    gateway = createServer(createGateway({ ...config, publicApiToken: token }));
-    port = await listen(gateway);
-    const result = await call('/api/monitors/id', 'GET', {
-      Authorization: 'Bearer browser-supplied-token',
-    });
+  it('does not inject any credential for browser traffic', async () => {
+    const result = await call('/api/monitors/id', 'GET', {});
     expect(result.status).toBe(200);
     expect(captured).toHaveLength(1);
-    expect(captured[0].headers.authorization).toBe('Bearer ' + token);
+    expect(captured[0].headers.authorization).toBeUndefined();
   });
   it('forwards only the session cookie upstream and Set-Cookie downstream', async () => {
     responseHeaders['Set-Cookie'] =

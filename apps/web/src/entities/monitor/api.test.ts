@@ -47,7 +47,7 @@ describe('Monitor client', () => {
         body: '{"state":"paused"}',
         headers: { 'Content-Type': 'application/json' },
         cache: 'no-store',
-        credentials: 'omit',
+        credentials: 'same-origin',
         redirect: 'error',
       }),
     );
@@ -166,7 +166,7 @@ describe('Monitor client', () => {
       expect.objectContaining({
         method: 'GET',
         cache: 'no-store',
-        credentials: 'omit',
+        credentials: 'same-origin',
         redirect: 'error',
       }),
     );
@@ -200,7 +200,7 @@ describe('Monitor client', () => {
     });
     expect(fetcher).toHaveBeenCalledWith(
       '/api/incidents',
-      expect.objectContaining({ method: 'GET', credentials: 'omit' }),
+      expect.objectContaining({ method: 'GET', credentials: 'same-origin' }),
     );
     const cursor = 'A'.repeat(88);
     await createMonitorClient(fetcher).listOpenIncidents(cursor, signal());
@@ -225,8 +225,24 @@ describe('Monitor client', () => {
       '/api/system/status',
       expect.objectContaining({
         method: 'GET',
-        credentials: 'omit',
+        credentials: 'same-origin',
         redirect: 'error',
+      }),
+    );
+  });
+  it('logs out with a JSON POST and maps 204 to success', async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    expect(await createMonitorClient(fetcher).logout(signal())).toEqual({
+      kind: 'success',
+      data: null,
+    });
+    expect(fetcher).toHaveBeenCalledWith(
+      '/api/auth/logout',
+      expect.objectContaining({
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
       }),
     );
   });
@@ -455,7 +471,7 @@ describe('Monitor client', () => {
       expect.objectContaining({
         method: 'DELETE',
         cache: 'no-store',
-        credentials: 'omit',
+        credentials: 'same-origin',
         redirect: 'error',
       }),
     );
@@ -508,7 +524,7 @@ describe('Monitor client', () => {
         body: JSON.stringify({ targetUrl: 'https://example.com/edited' }),
         headers: { 'Content-Type': 'application/json' },
         cache: 'no-store',
-        credentials: 'omit',
+        credentials: 'same-origin',
         redirect: 'error',
       }),
     );

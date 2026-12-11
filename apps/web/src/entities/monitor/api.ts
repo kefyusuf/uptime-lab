@@ -5,6 +5,7 @@ import {
   decodeIncidentPage,
   decodeMonitorHistoryPage,
   decodeOpenIncidentPage,
+  decodeSessionUser,
   decodeSystemStatus,
 } from './decode';
 import {
@@ -308,6 +309,78 @@ export function createMonitorClient(fetchImpl: typeof fetch): MonitorClient {
         };
       }
     },
+    async login(username, password, signal) {
+      try {
+        const response = await requestJson(fetchImpl, '/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password }),
+          signal,
+        });
+        if (response.status === 200)
+          return {
+            kind: 'success',
+            data: decodeSessionUser(response.value),
+          };
+        return {
+          kind: 'error',
+          error: {
+            kind: 'http',
+            status: response.status,
+            message:
+              response.status === 401
+                ? 'Invalid username or password.'
+                : response.status === 429
+                  ? 'Too many failed attempts. Try again later.'
+                  : 'Unable to log in. Check that the API is reachable.',
+          },
+        };
+      } catch (error) {
+        return {
+          kind: 'error',
+          error: {
+            kind:
+              error instanceof ResponseDecodeError ||
+              error instanceof SyntaxError
+                ? 'invalid_response'
+                : 'transport',
+            message: 'Unable to log in. Check that the API is reachable.',
+          },
+        };
+      }
+    },
+    async logout(signal) {
+      try {
+        const response = await requestJson(fetchImpl, '/api/auth/logout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal,
+        });
+        if (response.status !== 204)
+          return {
+            kind: 'error',
+            error: {
+              kind: 'http',
+              status: response.status,
+              message: 'Unable to log out.',
+            },
+          };
+        return { kind: 'success', data: null };
+      } catch (error) {
+        return {
+          kind: 'error',
+          error: {
+            kind:
+              error instanceof ResponseDecodeError ||
+              error instanceof SyntaxError
+                ? 'invalid_response'
+                : 'transport',
+            message: 'Unable to log out.',
+          },
+        };
+      }
+    },
+    me: (signal) => read('/api/auth/me', signal, decodeSessionUser),
     getSystemStatus: (signal) =>
       read('/api/system/status', signal, decodeSystemStatus),
     getMonitor: (id, signal) => read(resource(id), signal, decodeMonitor),

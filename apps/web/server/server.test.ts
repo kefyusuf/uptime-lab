@@ -180,6 +180,14 @@ it('logs monitor PATCH with bounded metadata only', async () => {
     'status',
   ]);
 });
+it.each(['/monitors', '/incidents', '/system', '/login'])(
+  'serves the app shell for direct navigation to %s',
+  async (path) => {
+    const html = await call(path);
+    expect(html.status).toBe(200);
+    expect(html.body).toContain('<h1>Web');
+  },
+);
 it('serves recognized pages and manifest assets with security headers', async () => {
   const html = await call('/monitors/id');
   expect(html.status).toBe(200);

@@ -13,6 +13,9 @@ const entry = {
 const cursor = 'C'.repeat(88);
 function fakeClient(overrides: Partial<MonitorClient> = {}): MonitorClient {
   return {
+    login: vi.fn(),
+    logout: vi.fn(),
+    me: vi.fn(),
     getSystemStatus: vi.fn(),
     listOpenIncidents: vi.fn(),
     getIncidents: vi.fn().mockResolvedValue({

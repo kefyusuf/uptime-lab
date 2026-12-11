@@ -5,9 +5,6 @@ services:
       dockerfile: apps/web/Dockerfile
     environment:
       UPTIME_LAB_WEB_PORT: ${UPTIME_LAB_WEB_PORT:-4173}
-      # Server-side public API credential, injected by the gateway. The
-      # browser never sees it; it must match the API's public token.
-      UPTIME_LAB_PUBLIC_API_TOKEN: ${UPTIME_LAB_PUBLIC_AUTH_TOKEN:-uptime_lab_public_local_dev_token_32}
     init: true
     read_only: true
     cap_drop:

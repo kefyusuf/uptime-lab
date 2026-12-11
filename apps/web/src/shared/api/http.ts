@@ -22,7 +22,7 @@ export async function requestJson(
         signal: controller.signal,
         cache: 'no-store',
         redirect: 'error',
-        credentials: 'omit',
+        credentials: 'same-origin',
       });
       return {
         status: response.status,

@@ -10,6 +10,7 @@ import {
   LatestResultCard,
   UtcTime,
   type MonitorClient,
+  type SessionRole,
 } from '../entities/monitor';
 import { useMonitorReads } from '../features/refresh-monitor';
 import { MonitorSchedulingControl } from '../features/set-monitor-scheduling';
@@ -29,11 +30,14 @@ export function MonitorDetailPage({
   id,
   client,
   onDeleted,
+  role,
 }: {
   id: string;
   client: MonitorClient;
   onDeleted: () => void;
+  role?: SessionRole;
 }) {
+  const readOnly = role === 'viewer';
   const reads = useMonitorReads(id, client),
     heading = useRef<HTMLHeadingElement>(null),
     tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -161,13 +165,22 @@ export function MonitorDetailPage({
                   <LatestResultCard state={reads.latest} />
                 </div>
               )}
-              <EditMonitorTargetControl
-                id={id}
-                client={client}
-                targetUrl={knownTarget}
-                onEdited={reads.refresh}
-              />
-              <MonitorSchedulingControl id={id} client={client} />
+              {readOnly ? (
+                <p role="note" className="field-help">
+                  Your viewer role is read-only. Target edits and scheduling
+                  changes require the operator role.
+                </p>
+              ) : (
+                <>
+                  <EditMonitorTargetControl
+                    id={id}
+                    client={client}
+                    targetUrl={knownTarget}
+                    onEdited={reads.refresh}
+                  />
+                  <MonitorSchedulingControl id={id} client={client} />
+                </>
+              )}
             </div>
           </div>
           <div
@@ -196,13 +209,19 @@ export function MonitorDetailPage({
             aria-labelledby="monitor-tab-settings"
             hidden={activeTab !== 'settings'}
           >
-            {activeTab === 'settings' && (
-              <DeleteMonitorControl
-                id={id}
-                client={client}
-                onDeleted={onDeleted}
-              />
-            )}
+            {activeTab === 'settings' &&
+              (readOnly ? (
+                <p role="note" className="field-help">
+                  Your viewer role is read-only. Deleting monitors requires the
+                  operator role.
+                </p>
+              ) : (
+                <DeleteMonitorControl
+                  id={id}
+                  client={client}
+                  onDeleted={onDeleted}
+                />
+              ))}
           </div>
         </Fragment>
       )}

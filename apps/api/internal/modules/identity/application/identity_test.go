@@ -166,7 +166,7 @@ func TestLoginSuccessIssuesSession(t *testing.T) {
 	}{}, users: users}
 	seedUser(t, users, "018f22d3-1d6a-7cc0-a37b-46fc3fafdcb2", "operator1", "correct-horse-battery", domain.RoleOperator)
 
-	result, err := NewLogin(users, sessions, fixedClock()).Execute(context.Background(), "Operator1", "correct-horse-battery")
+	result, err := NewLogin(users, sessions, fixedClock(), "", "").Execute(context.Background(), "Operator1", "correct-horse-battery")
 	if err != nil {
 		t.Fatalf("Login() error = %v", err)
 	}
@@ -205,7 +205,7 @@ func TestLoginFailuresAreGeneric(t *testing.T) {
 	disabled.Disabled = true
 	users.add(disabled)
 
-	login := NewLogin(users, sessions, fixedClock())
+	login := NewLogin(users, sessions, fixedClock(), "", "")
 	for _, tc := range []struct{ username, password string }{
 		{username: "operator1", password: "wrong-password"},
 		{username: "unknown-user", password: "correct-horse-battery"},
@@ -221,6 +221,42 @@ func TestLoginFailuresAreGeneric(t *testing.T) {
 	}
 }
 
+func TestLoginSelfHealsBootstrapAdminWhenStoreEmpty(t *testing.T) {
+	users := newFakeUsers()
+	sessions := &fakeSessions{byHash: map[string]struct {
+		userID    domain.UserID
+		expiresAt time.Time
+	}{}, users: users}
+
+	// Wrong bootstrap password still fails generically and creates nothing
+	// usable for other credentials.
+	login := NewLogin(users, sessions, fixedClock(), "rootadmin", "bootstrap-password-1")
+	if _, err := login.Execute(context.Background(), "rootadmin", "wrong-password"); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("wrong bootstrap login error = %v, want ErrInvalidCredentials", err)
+	}
+
+	result, err := login.Execute(context.Background(), "rootadmin", "bootstrap-password-1")
+	if err != nil {
+		t.Fatalf("bootstrap login error = %v", err)
+	}
+	if result.User.Role() != domain.RoleAdmin || result.User.Username() != "rootadmin" {
+		t.Fatalf("bootstrap login user = %+v, want admin rootadmin", result.User)
+	}
+	record, err := users.GetUserByUsername(context.Background(), "rootadmin")
+	if err != nil || record.PasswordHash == "bootstrap-password-1" {
+		t.Fatalf("bootstrap record = %+v, %v; password must be hashed", record, err)
+	}
+
+	// Once users exist, bootstrap credentials no longer create accounts.
+	other := NewLogin(users, sessions, fixedClock(), "secondadmin", "bootstrap-password-2")
+	if _, err := other.Execute(context.Background(), "secondadmin", "bootstrap-password-2"); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("post-bootstrap login error = %v, want ErrInvalidCredentials", err)
+	}
+	if _, err := users.GetUserByUsername(context.Background(), "secondadmin"); !errors.Is(err, ports.ErrUserNotFound) {
+		t.Fatalf("secondadmin lookup error = %v, want not found", err)
+	}
+}
+
 func TestValidateSessionRejectsExpiredAndRevoked(t *testing.T) {
 	users := newFakeUsers()
 	sessions := &fakeSessions{byHash: map[string]struct {
@@ -228,7 +264,7 @@ func TestValidateSessionRejectsExpiredAndRevoked(t *testing.T) {
 		expiresAt time.Time
 	}{}, users: users}
 	seedUser(t, users, "018f22d3-1d6a-7cc0-a37b-46fc3fafdcb2", "operator1", "correct-horse-battery", domain.RoleOperator)
-	login := NewLogin(users, sessions, fixedClock())
+	login := NewLogin(users, sessions, fixedClock(), "", "")
 	result, err := login.Execute(context.Background(), "operator1", "correct-horse-battery")
 	if err != nil {
 		t.Fatalf("Login() error = %v", err)

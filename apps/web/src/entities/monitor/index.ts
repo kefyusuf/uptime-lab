@@ -11,6 +11,8 @@ export type {
   MonitorOpenIncident,
   MonitorOpenIncidentPage,
   SystemStatus,
+  SessionRole,
+  SessionUser,
   ClientError,
   ReadResult,
   CreateOutcome,
