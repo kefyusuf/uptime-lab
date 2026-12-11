@@ -15,7 +15,7 @@ const confirmationStages: Record<
   'confirmation-confirmed': {
     key: 'confirmedAssessment',
     status: 'Unavailable',
-    reason: 'Unexpected HTTP status',
+    reason: 'unexpected_http_status',
   },
   'confirmation-recovering': {
     key: 'recoveringAssessment',
