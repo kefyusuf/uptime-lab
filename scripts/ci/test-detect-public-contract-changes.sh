@@ -89,6 +89,10 @@ HEAD="$(commit_file "compose.yaml" 'services: {}\n')"
 expect_value "Compose-only change skips public-contract" "false" bash -c "cd '$TMP' && '$DETECT' '$BASE' '$HEAD'"
 reset_base
 
+HEAD="$(commit_file "contracts/fixtures/public/example.json" '{}\n')"
+expect_value "public fixture change triggers public-contract" "true" bash -c "cd '$TMP' && '$DETECT' '$BASE' '$HEAD'"
+reset_base
+
 mkdir -p "$TMP/contracts/openapi"
 printf 'openapi: 3.1.2\n' > "$TMP/contracts/openapi/public.yaml"
 git -C "$TMP" add contracts/openapi/public.yaml
@@ -106,5 +110,5 @@ expect_value "unavailable base is conservative" "true" bash -c "cd '$TMP' && '$D
 expect_failure "unavailable head fails closed" bash -c "cd '$TMP' && '$DETECT' '$DELETE_BASE' '2222222222222222222222222222222222222222'"
 
 printf '\nPublic contract change detection tests: %d passed, %d failed\n' "$PASS" "$FAIL"
-test "$PASS" -eq 14
+test "$PASS" -eq 15
 test "$FAIL" -eq 0

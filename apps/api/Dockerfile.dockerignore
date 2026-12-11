@@ -1,0 +1,5 @@
+**
+!apps/
+!apps/api/
+!apps/api/**
+apps/api/.env*

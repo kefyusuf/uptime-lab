@@ -36,7 +36,7 @@ git -C "$TMP" init -q
 git -C "$TMP" config user.name "uptime-lab test"
 git -C "$TMP" config user.email "test@example.invalid"
 
-mkdir -p "$TMP/docs/architecture" "$TMP/deploy/docker/placeholder" "$TMP/.github/workflows"
+mkdir -p "$TMP/docs/architecture" "$TMP/apps/api" "$TMP/.github/workflows"
 printf 'base\n' > "$TMP/README.md"
 git -C "$TMP" add .
 git -C "$TMP" commit -q -m "chore: establish fixture"
@@ -56,14 +56,14 @@ expect_value "compose modification triggers local-dev" "true"   bash -c "cd '$TM
 reset_base
 
 # Case 2: relevant deletion
-mkdir -p "$TMP/deploy/docker/placeholder"
-printf 'FROM scratch\n' > "$TMP/deploy/docker/placeholder/Dockerfile"
-git -C "$TMP" add deploy/docker/placeholder/Dockerfile
-git -C "$TMP" commit -q -m "build(devops): add placeholder fixture"
+mkdir -p "$TMP/apps/api"
+printf '**\n' > "$TMP/apps/api/Dockerfile.dockerignore"
+git -C "$TMP" add apps/api/Dockerfile.dockerignore
+git -C "$TMP" commit -q -m "build(devops): add dockerignore fixture"
 DELETE_BASE="$(git -C "$TMP" rev-parse HEAD)"
-rm "$TMP/deploy/docker/placeholder/Dockerfile"
+rm "$TMP/apps/api/Dockerfile.dockerignore"
 git -C "$TMP" add -u
-git -C "$TMP" commit -q -m "build(devops): remove placeholder fixture"
+git -C "$TMP" commit -q -m "build(devops): remove dockerignore fixture"
 DELETE_HEAD="$(git -C "$TMP" rev-parse HEAD)"
 expect_value "relevant deletion triggers local-dev" "true"   bash -c "cd '$TMP' && '$DETECT' '$DELETE_BASE' '$DELETE_HEAD'"
 reset_base
@@ -99,7 +99,7 @@ API_DELETE_HEAD="$(git -C "$TMP" rev-parse HEAD)"
 expect_value "API source deletion triggers local-dev" "true"   bash -c "cd '$TMP' && '$DETECT' '$API_DELETE_BASE' '$API_DELETE_HEAD'"
 reset_base
 
-# Case 6: Checker source changes are local-dev relevant while placeholder Compose remains.
+# Case 6: Checker source changes are local-dev relevant.
 mkdir -p "$TMP/apps/checker/crates/checker/src"
 printf 'fn main() {}\n' > "$TMP/apps/checker/crates/checker/src/main.rs"
 git -C "$TMP" add apps/checker/crates/checker/src/main.rs
