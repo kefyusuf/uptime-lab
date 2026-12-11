@@ -33,6 +33,11 @@ export interface MonitorOpenIncidentPage {
   items: MonitorOpenIncident[];
   nextCursor: string | null;
 }
+export interface SystemStatus {
+  status: 'ready' | 'not_ready';
+  apiVersion: string;
+  schemaCompatibility: 'compatible' | 'incompatible';
+}
 export interface MonitorScheduling {
   state: 'active' | 'paused';
 }
@@ -130,6 +135,7 @@ export interface MonitorClient {
     cursor: string | null,
     signal: AbortSignal,
   ): Promise<ReadResult<MonitorOpenIncidentPage>>;
+  getSystemStatus(signal: AbortSignal): Promise<ReadResult<SystemStatus>>;
   listMonitors(
     input: { limit: number; cursor: string | null },
     signal: AbortSignal,

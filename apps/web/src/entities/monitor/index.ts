@@ -10,6 +10,7 @@ export type {
   MonitorIncidentPage,
   MonitorOpenIncident,
   MonitorOpenIncidentPage,
+  SystemStatus,
   ClientError,
   ReadResult,
   CreateOutcome,

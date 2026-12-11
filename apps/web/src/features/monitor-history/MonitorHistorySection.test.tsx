@@ -21,6 +21,7 @@ function client(): MonitorClient {
         nextCursor: null,
       },
     }),
+    getSystemStatus: vi.fn(),
     listOpenIncidents: vi.fn(),
     getIncidents: vi.fn().mockResolvedValue({
       kind: 'success',

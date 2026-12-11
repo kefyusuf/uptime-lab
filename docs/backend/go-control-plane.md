@@ -76,9 +76,10 @@ GET  /monitors/{monitorId}/history
 PATCH /monitors/{monitorId}
 GET  /monitors/{monitorId}/incidents
 GET  /incidents
+GET  /system/status
 ~~~
 
-`GET /incidents` returns one bounded page of currently open incidents across all monitors (newest first, keyset cursor, at most one open incident per monitor), served by the partial `incidents_open_order_idx` index from migration 00008.
+`GET /incidents` returns one bounded page of currently open incidents across all monitors (newest first, keyset cursor, at most one open incident per monitor), served by the partial `incidents_open_order_idx` index from migration 00008. `GET /system/status` returns the operator-safe deployment snapshot (readiness verdict, API version, schema compatibility); a failed compatibility check is reported as data (`not_ready`/`incompatible`), not an HTTP error.
 
 The internal Checker surface is:
 

@@ -7,6 +7,7 @@ import {
   decodeIncidentPage,
   decodeOpenIncident,
   decodeOpenIncidentPage,
+  decodeSystemStatus,
   decodeLatestResult,
   decodeMonitor,
   ResponseDecodeError,
@@ -187,6 +188,35 @@ describe('public response decoding', () => {
       items: [],
       nextCursor: null,
     });
+  });
+  it('decodeAcceptsSystemStatusSnapshots', () => {
+    expect(decodeSystemStatus(fixture('system-status-ready.json'))).toEqual({
+      status: 'ready',
+      apiVersion: '0.1.0',
+      schemaCompatibility: 'compatible',
+    });
+    expect(decodeSystemStatus(fixture('system-status-not-ready.json'))).toEqual(
+      {
+        status: 'not_ready',
+        apiVersion: '0.1.0',
+        schemaCompatibility: 'incompatible',
+      },
+    );
+  });
+  it('decodeRejectsMalformedSystemStatusShape', () => {
+    const ready = fixture('system-status-ready.json') as Record<
+      string,
+      unknown
+    >;
+    for (const mutation of [
+      { ...ready, extra: true },
+      { ...ready, status: 'degraded' },
+      { ...ready, apiVersion: 'v1' },
+      { ...ready, apiVersion: 1 },
+      { ...ready, schemaCompatibility: 'unknown' },
+      { status: 'ready', apiVersion: '0.1.0' },
+    ])
+      expect(() => decodeSystemStatus(mutation)).toThrow(ResponseDecodeError);
   });
   it('decodeRejectsMalformedOpenIncidentShape', () => {
     const open = incidentPage('open-incidents-page.json').items[0];

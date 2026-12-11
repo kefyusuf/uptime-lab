@@ -43,6 +43,16 @@ function canonicalPublicFixtures() {
       nextCursor: null,
     },
     'open-incidents-empty.json': { items: [], nextCursor: null },
+    'system-status-ready.json': {
+      status: 'ready',
+      apiVersion: '0.1.0',
+      schemaCompatibility: 'compatible',
+    },
+    'system-status-not-ready.json': {
+      status: 'not_ready',
+      apiVersion: '0.1.0',
+      schemaCompatibility: 'incompatible',
+    },
     'monitor-delete-unknown.json': {
       type: 'about:blank',
       title: 'Not Found',
@@ -355,6 +365,17 @@ function validDocument({ withIncidents = true } = {}) {
     Object.assign(document.components.schemas, incidentSchemas());
   }
   document.paths['/incidents'] = { get: openIncidentsOperation() };
+  document.paths['/system/status'] = { get: systemStatusOperation() };
+  document.components.schemas.SystemStatus = {
+    type: 'object',
+    additionalProperties: false,
+    required: ['status', 'apiVersion', 'schemaCompatibility'],
+    properties: {
+      status: { type: 'string', enum: ['ready', 'not_ready'] },
+      apiVersion: { type: 'string', pattern: '^[0-9]+\\.[0-9]+\\.[0-9]+$' },
+      schemaCompatibility: { type: 'string', enum: ['compatible', 'incompatible'] },
+    },
+  };
   Object.assign(document.components.schemas, openIncidentSchemas());
   document.components.securitySchemes = {
     bearerAuth: { type: 'http', scheme: 'bearer' },
@@ -372,6 +393,36 @@ function validDocument({ withIncidents = true } = {}) {
     }
   }
   return document;
+}
+
+function systemStatusOperation() {
+  const responses = {
+    '200': {
+      description: 'Status snapshot.',
+      content: {
+        'application/json': {
+          schema: { $ref: '#/components/schemas/SystemStatus' },
+        },
+      },
+    },
+    '400': problemResponse(),
+    '500': problemResponse(),
+    '405': {
+      ...problemResponse(),
+      headers: { Allow: { schema: { type: 'string', const: 'GET' } } },
+    },
+  };
+  for (const response of Object.values(responses)) {
+    response.headers = {
+      ...response.headers,
+      'Cache-Control': { schema: { type: 'string', const: 'no-store' } },
+    };
+  }
+  return {
+    operationId: 'getSystemStatus',
+    'x-max-response-body-bytes': 4096,
+    responses,
+  };
 }
 
 function openIncidentsOperation() {

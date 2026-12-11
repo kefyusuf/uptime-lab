@@ -6,6 +6,7 @@ it('recognizes only list and detail routes', () => {
   expect(parsePage('/')).toEqual({ kind: 'list' });
   expect(parsePage('/monitors')).toEqual({ kind: 'list' });
   expect(parsePage('/incidents')).toEqual({ kind: 'incidents' });
+  expect(parsePage('/system')).toEqual({ kind: 'system' });
   expect(parsePage('/monitors/ABC-id')).toEqual({
     kind: 'detail',
     id: 'ABC-id',

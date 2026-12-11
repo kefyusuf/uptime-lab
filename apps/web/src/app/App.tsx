@@ -2,6 +2,7 @@ import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { createMonitorClient, type MonitorClient } from '../entities/monitor';
 import { MonitorsPage } from '../pages/MonitorsPage';
 import { GlobalIncidentsPage } from '../pages/GlobalIncidentsPage';
+import { SystemPage } from '../pages/SystemPage';
 import { MonitorDetailPage } from '../pages/MonitorDetailPage';
 import { navigate, parsePage, subscribeNavigation } from './router';
 
@@ -30,15 +31,18 @@ export function App({
       ? 'Monitors · uptime-lab'
       : page.kind === 'incidents'
         ? 'Incidents · uptime-lab'
-        : page.kind === 'detail'
-          ? 'Monitor detail · uptime-lab'
-          : 'Page not found · uptime-lab';
+        : page.kind === 'system'
+          ? 'System · uptime-lab'
+          : page.kind === 'detail'
+            ? 'Monitor detail · uptime-lab'
+            : 'Page not found · uptime-lab';
   useEffect(() => {
     document.title = title;
     document.querySelector<HTMLElement>('#main h1')?.focus();
   }, [pageKey, title]);
   const monitorsCurrent = page.kind === 'list' ? 'page' : undefined;
   const incidentsCurrent = page.kind === 'incidents' ? 'page' : undefined;
+  const systemCurrent = page.kind === 'system' ? 'page' : undefined;
   return (
     <div className="shell console-shell">
       <a className="skip-link" href="#main">
@@ -124,6 +128,26 @@ export function App({
           >
             Incidents
           </a>
+          <a
+            className={
+              'nav-item' + (page.kind === 'system' ? ' nav-item-active' : '')
+            }
+            href="/system"
+            aria-current={systemCurrent}
+            onClick={(event) => {
+              if (
+                !event.ctrlKey &&
+                !event.metaKey &&
+                !event.shiftKey &&
+                !event.altKey
+              ) {
+                event.preventDefault();
+                navigate('/system');
+              }
+            }}
+          >
+            System
+          </a>
         </nav>
         <p className="workspace-label">Local workspace</p>
       </aside>
@@ -133,6 +157,8 @@ export function App({
             <MonitorsPage client={client} onNavigate={navigate} />
           ) : page.kind === 'incidents' ? (
             <GlobalIncidentsPage client={client} onNavigate={navigate} />
+          ) : page.kind === 'system' ? (
+            <SystemPage client={client} />
           ) : page.kind === 'detail' ? (
             <MonitorDetailPage
               key={page.id}

@@ -8,6 +8,7 @@ import type {
   MonitorIncidentPage,
   MonitorOpenIncident,
   MonitorOpenIncidentPage,
+  SystemStatus,
 } from './model';
 
 export class ResponseDecodeError extends Error {
@@ -286,4 +287,27 @@ export function decodeOpenIncidentPage(
     return fail();
   if (items.length === 0 && page.nextCursor !== null) return fail();
   return { items, nextCursor: page.nextCursor };
+}
+
+export function decodeSystemStatus(value: unknown): SystemStatus {
+  const object = record(value, ['status', 'apiVersion', 'schemaCompatibility']);
+  for (const key of ['status', 'apiVersion', 'schemaCompatibility']) {
+    if (!Object.hasOwn(object, key)) return fail();
+  }
+  if (object.status !== 'ready' && object.status !== 'not_ready') return fail();
+  if (
+    typeof object.apiVersion !== 'string' ||
+    !/^[0-9]+\.[0-9]+\.[0-9]+$/.test(object.apiVersion)
+  )
+    return fail();
+  if (
+    object.schemaCompatibility !== 'compatible' &&
+    object.schemaCompatibility !== 'incompatible'
+  )
+    return fail();
+  return {
+    status: object.status,
+    apiVersion: object.apiVersion,
+    schemaCompatibility: object.schemaCompatibility,
+  };
 }

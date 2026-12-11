@@ -180,6 +180,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read operator-safe deployment status
+         * @description Operator-safe deployment snapshot: a closed readiness verdict, the public API version, and schema compatibility. A failed compatibility check is reported as data (not_ready/incompatible), never as an HTTP error. No query is accepted. HEAD is unsupported. All matched responses use no-store.
+         */
+        get: operations["getSystemStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -388,6 +408,20 @@ export interface components {
             /** @description Last included key when more open incidents exist, otherwise null. */
             nextCursor: string | null;
         } & unknown;
+        SystemStatus: {
+            /**
+             * @description Closed readiness verdict for the deployment.
+             * @enum {string}
+             */
+            status: "ready" | "not_ready";
+            /** @description Public API version, mirroring info.version. */
+            apiVersion: string;
+            /**
+             * @description Closed schema-compatibility verdict against the persisted database.
+             * @enum {string}
+             */
+            schemaCompatibility: "compatible" | "incompatible";
+        };
     };
     responses: never;
     parameters: never;
@@ -1358,6 +1392,69 @@ export interface operations {
                 };
             };
             /** @description Open incident persistence read failed. */
+            500: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSystemStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deployment status snapshot; not_ready is a successful snapshot, not an error. */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemStatus"];
+                };
+            };
+            /** @description Invalid system status request. */
+            400: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid public API credentials. */
+            401: {
+                headers: {
+                    "WWW-Authenticate"?: "Bearer";
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported method. */
+            405: {
+                headers: {
+                    Allow?: "GET";
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The server could not complete the request. */
             500: {
                 headers: {
                     "Cache-Control"?: "no-store";

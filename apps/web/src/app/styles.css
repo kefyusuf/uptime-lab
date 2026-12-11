@@ -367,8 +367,13 @@ time {
   }
   .console-nav {
     display: flex;
+    flex-wrap: wrap;
     gap: 4px;
     margin-left: auto;
+    min-width: 0;
+  }
+  .nav-item {
+    padding: 8px 10px;
   }
   .console-sidebar .workspace-label {
     margin-top: 0;

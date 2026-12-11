@@ -14,6 +14,7 @@ function client(page: {
   return {
     getHistory: vi.fn(),
     getIncidents: vi.fn(),
+    getSystemStatus: vi.fn(),
     listOpenIncidents: vi.fn().mockResolvedValue({
       kind: 'success',
       data: page,
