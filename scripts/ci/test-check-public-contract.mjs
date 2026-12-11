@@ -31,6 +31,18 @@ function canonicalPublicFixtures() {
     'monitor-scheduling-active.json': { state: 'active' },
     'monitor-scheduling-paused.json': { state: 'paused' },
     'monitor-delete-confirmed.json': {},
+    'open-incidents-page.json': {
+      items: [
+        {
+          incidentId: '018f22d3-1d6a-7cc0-a37b-46fc3faff001',
+          monitorId: '018f22d3-1d6a-7cc0-a37b-46fc3fafdcb2',
+          openedAt: '2026-11-01T12:00:00.123456Z',
+          openingReason: 'unexpected_http_status',
+        },
+      ],
+      nextCursor: null,
+    },
+    'open-incidents-empty.json': { items: [], nextCursor: null },
     'monitor-delete-unknown.json': {
       type: 'about:blank',
       title: 'Not Found',
@@ -342,6 +354,8 @@ function validDocument({ withIncidents = true } = {}) {
     document.paths['/monitors/{monitorId}/incidents'] = { get: incidentsOperation() };
     Object.assign(document.components.schemas, incidentSchemas());
   }
+  document.paths['/incidents'] = { get: openIncidentsOperation() };
+  Object.assign(document.components.schemas, openIncidentSchemas());
   document.components.securitySchemes = {
     bearerAuth: { type: 'http', scheme: 'bearer' },
   };
@@ -358,6 +372,95 @@ function validDocument({ withIncidents = true } = {}) {
     }
   }
   return document;
+}
+
+function openIncidentsOperation() {
+  const responses = {
+    '200': {
+      description: 'Open incident page.',
+      content: {
+        'application/json': {
+          schema: { $ref: '#/components/schemas/MonitorOpenIncidentsPage' },
+        },
+      },
+    },
+    '400': problemResponse(),
+    '500': problemResponse(),
+    '405': {
+      ...problemResponse(),
+      headers: { Allow: { schema: { type: 'string', const: 'GET' } } },
+    },
+  };
+  for (const response of Object.values(responses)) {
+    response.headers = {
+      ...response.headers,
+      'Cache-Control': { schema: { type: 'string', const: 'no-store' } },
+    };
+  }
+  return {
+    operationId: 'listOpenIncidents',
+    'x-max-response-body-bytes': 245760,
+    parameters: [
+      {
+        name: 'limit',
+        in: 'query',
+        required: false,
+        schema: { type: 'integer', minimum: 1, maximum: 50, default: 20 },
+      },
+      {
+        name: 'cursor',
+        in: 'query',
+        required: false,
+        schema: {
+          type: 'string',
+          minLength: 88,
+          maxLength: 88,
+          pattern: '^[A-Za-z0-9_-]{88}$',
+        },
+      },
+    ],
+    responses,
+  };
+}
+
+function openIncidentSchemas() {
+  return {
+    MonitorOpenIncident: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['incidentId', 'monitorId', 'openedAt', 'openingReason'],
+      properties: {
+        incidentId: { type: 'string', format: 'uuid' },
+        monitorId: { type: 'string', format: 'uuid' },
+        openedAt: { type: 'string', format: 'date-time' },
+        openingReason: { type: 'string', enum: ['unexpected_http_status', 'probe_failure'] },
+      },
+    },
+    MonitorOpenIncidentsPage: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['items', 'nextCursor'],
+      properties: {
+        items: {
+          type: 'array',
+          maxItems: 50,
+          items: { $ref: '#/components/schemas/MonitorOpenIncident' },
+        },
+        nextCursor: {
+          type: ['string', 'null'],
+          minLength: 88,
+          maxLength: 88,
+          pattern: '^[A-Za-z0-9_-]{88}$',
+        },
+      },
+      allOf: [
+        {
+          if: { properties: { items: { maxItems: 0 } } },
+          then: { properties: { nextCursor: { const: null } } },
+        },
+      ],
+    },
+  };
 }
 
 function incidentsOperation() {

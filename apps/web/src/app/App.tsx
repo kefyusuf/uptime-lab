@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { createMonitorClient, type MonitorClient } from '../entities/monitor';
 import { MonitorsPage } from '../pages/MonitorsPage';
+import { GlobalIncidentsPage } from '../pages/GlobalIncidentsPage';
 import { MonitorDetailPage } from '../pages/MonitorDetailPage';
 import { navigate, parsePage, subscribeNavigation } from './router';
 
@@ -27,14 +28,17 @@ export function App({
   const title =
     page.kind === 'list'
       ? 'Monitors · uptime-lab'
-      : page.kind === 'detail'
-        ? 'Monitor detail · uptime-lab'
-        : 'Page not found · uptime-lab';
+      : page.kind === 'incidents'
+        ? 'Incidents · uptime-lab'
+        : page.kind === 'detail'
+          ? 'Monitor detail · uptime-lab'
+          : 'Page not found · uptime-lab';
   useEffect(() => {
     document.title = title;
     document.querySelector<HTMLElement>('#main h1')?.focus();
   }, [pageKey, title]);
   const monitorsCurrent = page.kind === 'list' ? 'page' : undefined;
+  const incidentsCurrent = page.kind === 'incidents' ? 'page' : undefined;
   return (
     <div className="shell console-shell">
       <a className="skip-link" href="#main">
@@ -100,6 +104,26 @@ export function App({
           >
             New monitor
           </a>
+          <a
+            className={
+              'nav-item' + (page.kind === 'incidents' ? ' nav-item-active' : '')
+            }
+            href="/incidents"
+            aria-current={incidentsCurrent}
+            onClick={(event) => {
+              if (
+                !event.ctrlKey &&
+                !event.metaKey &&
+                !event.shiftKey &&
+                !event.altKey
+              ) {
+                event.preventDefault();
+                navigate('/incidents');
+              }
+            }}
+          >
+            Incidents
+          </a>
         </nav>
         <p className="workspace-label">Local workspace</p>
       </aside>
@@ -107,6 +131,8 @@ export function App({
         <main id="main">
           {page.kind === 'list' ? (
             <MonitorsPage client={client} onNavigate={navigate} />
+          ) : page.kind === 'incidents' ? (
+            <GlobalIncidentsPage client={client} onNavigate={navigate} />
           ) : page.kind === 'detail' ? (
             <MonitorDetailPage
               key={page.id}

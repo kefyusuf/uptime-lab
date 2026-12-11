@@ -180,6 +180,54 @@ describe('Monitor client', () => {
       expect.anything(),
     );
   });
+  it('reads open incidents through the global collection path', async () => {
+    const openIncident = {
+      incidentId: '018f22d3-1d6a-7cc0-a37b-46fc3faff001',
+      monitorId: monitor.id,
+      openedAt: '2026-11-01T12:00:00.123456Z',
+      openingReason: 'unexpected_http_status',
+    };
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        Response.json({ items: [openIncident], nextCursor: null }),
+      );
+    expect(
+      await createMonitorClient(fetcher).listOpenIncidents(null, signal()),
+    ).toEqual({
+      kind: 'success',
+      data: { items: [openIncident], nextCursor: null },
+    });
+    expect(fetcher).toHaveBeenCalledWith(
+      '/api/incidents',
+      expect.objectContaining({ method: 'GET', credentials: 'omit' }),
+    );
+    const cursor = 'A'.repeat(88);
+    await createMonitorClient(fetcher).listOpenIncidents(cursor, signal());
+    expect(fetcher).toHaveBeenLastCalledWith(
+      '/api/incidents?cursor=' + cursor,
+      expect.anything(),
+    );
+  });
+  it('rejects malformed open incident pages', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({
+        items: [
+          {
+            incidentId: '018f22d3-1d6a-7cc0-a37b-46fc3faff001',
+            monitorId: monitor.id,
+            openedAt: '2026-11-01T12:00:00.123456Z',
+            openingReason: 'unexpected_http_status',
+            resolvedAt: '2026-11-01T12:05:00Z',
+          },
+        ],
+        nextCursor: null,
+      }),
+    );
+    expect(
+      await createMonitorClient(fetcher).listOpenIncidents(null, signal()),
+    ).toMatchObject({ kind: 'error', error: { kind: 'invalid_response' } });
+  });
   it('rejects invalid inventory caller input before fetch', async () => {
     const fetcher = vi.fn<typeof fetch>();
     for (const input of [

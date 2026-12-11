@@ -18,6 +18,7 @@ type Module struct {
 	GetMonitorHistory      application.GetMonitorHistory
 	EditMonitorTarget      application.EditMonitorTarget
 	GetMonitorIncidents    application.GetMonitorIncidents
+	ListOpenIncidents      application.ListOpenIncidents
 }
 
 // NewModule composes Monitoring use cases from their inward-facing dependencies.
@@ -75,6 +76,13 @@ func NewModuleWithTargetEdit(repository ports.MonitorRepository, latest ports.La
 func NewModuleWithIncidents(repository ports.MonitorRepository, latest ports.LatestCheckResultRepository, inventory ports.MonitorInventoryRepository, idGenerator application.IDGenerator, clock application.Clock, scheduling ports.MonitorSchedulingRepository, deletion ports.MonitorDeletionRepository, history ports.MonitorHistoryRepository, targetEdit ports.MonitorTargetEditRepository, incidents ports.MonitorIncidentRepository) Module {
 	module := NewModuleWithTargetEdit(repository, latest, inventory, idGenerator, clock, scheduling, deletion, history, targetEdit)
 	module.GetMonitorIncidents = application.NewGetMonitorIncidents(incidents)
+	return module
+}
+
+// NewModuleWithOpenIncidents adds the bounded cross-monitor open-incident read.
+func NewModuleWithOpenIncidents(repository ports.MonitorRepository, latest ports.LatestCheckResultRepository, inventory ports.MonitorInventoryRepository, idGenerator application.IDGenerator, clock application.Clock, scheduling ports.MonitorSchedulingRepository, deletion ports.MonitorDeletionRepository, history ports.MonitorHistoryRepository, targetEdit ports.MonitorTargetEditRepository, incidents ports.MonitorIncidentRepository, openIncidents ports.OpenIncidentRepository) Module {
+	module := NewModuleWithIncidents(repository, latest, inventory, idGenerator, clock, scheduling, deletion, history, targetEdit, incidents)
+	module.ListOpenIncidents = application.NewListOpenIncidents(openIncidents)
 	return module
 }
 

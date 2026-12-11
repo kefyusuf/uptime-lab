@@ -190,6 +190,8 @@ function validateLatestResultFixtures(repositoryRoot) {
       'monitor-delete-confirmed.json',
       'monitor-delete-unknown.json',
       'monitor-target-edited.json',
+      'open-incidents-empty.json',
+      'open-incidents-page.json',
       'monitor-target-edit-unknown.json',
       'monitor-target-edit-invalid.json',
       'monitor-history-empty.json',
@@ -280,6 +282,8 @@ export function validatePublicContract(document, repositoryRoot = '.') {
       'MonitorHistoryPage',
       'MonitorIncident',
       'MonitorIncidentPage',
+      'MonitorOpenIncident',
+      'MonitorOpenIncidentsPage',
       'MonitorInventoryPage',
       'MonitorScheduling',
       'Problem',
@@ -293,7 +297,7 @@ export function validatePublicContract(document, repositoryRoot = '.') {
   const publicPaths = Object.keys(document.paths).filter((key) => key.startsWith('/'));
   assertExactSet(
     publicPaths,
-    ['/monitors', '/monitors/{monitorId}', '/monitors/{monitorId}/latest-result', '/monitors/{monitorId}/availability', '/monitors/{monitorId}/scheduling', '/monitors/{monitorId}/history', '/monitors/{monitorId}/incidents'],
+    ['/monitors', '/monitors/{monitorId}', '/monitors/{monitorId}/latest-result', '/monitors/{monitorId}/availability', '/monitors/{monitorId}/scheduling', '/monitors/{monitorId}/history', '/monitors/{monitorId}/incidents', '/incidents'],
     'public path set',
   );
 
@@ -521,6 +525,7 @@ export function validatePublicContract(document, repositoryRoot = '.') {
   validateTargetEdit(document, repositoryRoot);
   validateHistory(document, repositoryRoot);
   validateIncidents(document, repositoryRoot);
+  validateOpenIncidents(document, repositoryRoot);
 }
 
 function validateTargetEdit(document, repositoryRoot) {
@@ -637,6 +642,65 @@ function validateHistory(document, repositoryRoot) {
       assert(match, 'history persisted microsecond time');
       const payload = '2|' + match[1] + '.' + (match[2] || '').padEnd(6, '0') + 'Z|' + last.checkId;
       assert(value.nextCursor === Buffer.from(payload).toString('base64url'), 'history continuation key must equal last included CheckRun');
+    }
+  }
+}
+
+function validateOpenIncidents(document, repositoryRoot) {
+  const pathItem = document.paths['/incidents'];
+  assert(isObject(pathItem), 'open incidents path item must be an object');
+  assertExactSet(operationMethods(pathItem), ['get'], '/incidents operations');
+  const operation = pathItem.get;
+  assert(isObject(operation) && operation.operationId === 'listOpenIncidents', 'open incidents operationId must be listOpenIncidents');
+  assertOperationSecurity(operation, 'open incidents');
+  assert(operation['x-max-response-body-bytes'] === 245760, 'open incidents body budget must be 245760');
+  assert(Array.isArray(operation.parameters) && operation.parameters.length === 2, 'open incidents requires limit/cursor parameters');
+  const [limit, cursor] = operation.parameters;
+  assert(limit.name === 'limit' && limit.in === 'query' && limit.required === false, 'open incidents limit parameter');
+  assertIntegerRange(limit.schema, 1, 50, 'open incidents limit');
+  assert(limit.schema.default === 20, 'open incidents limit default must be 20');
+  assert(cursor.name === 'cursor' && cursor.in === 'query' && cursor.required === false, 'open incidents cursor parameter');
+  assert(isDeepStrictEqual(cursor.schema, { type: 'string', minLength: 88, maxLength: 88, pattern: '^[A-Za-z0-9_-]{88}$' }), 'open incidents cursor schema must be exact');
+  assertExactKeys(operation.responses, ['200', '400', '401', '405', '500'], 'open incidents responses');
+  assertResponseContent(document, operation.responses['200'], 'application/json', 'MonitorOpenIncidentsPage', 'open incidents 200');
+  assertProblemResponses(document, operation, ['400', '401', '405', '500'], 'open incidents');
+  assertStringConst(operation.responses['405'].headers?.Allow?.schema, 'GET', 'open incidents 405 Allow');
+  for (const [code, response] of Object.entries(operation.responses)) {
+    assertStringConst(response.headers?.['Cache-Control']?.schema, 'no-store', 'open incidents ' + code + ' Cache-Control');
+  }
+  const page = document.components.schemas.MonitorOpenIncidentsPage;
+  assertObjectShape(page, ['items', 'nextCursor'], ['items', 'nextCursor'], 'MonitorOpenIncidentsPage');
+  assert(page.properties.items.type === 'array' && page.properties.items.maxItems === 50, 'open incidents items cap must be 50');
+  assertSchemaTarget(document, page.properties.items.items, 'MonitorOpenIncident', 'open incidents item');
+  const { description: cursorDescription, ...cursorShape } = page.properties.nextCursor;
+  assert(isDeepStrictEqual(cursorShape, { type: ['string', 'null'], minLength: 88, maxLength: 88, pattern: '^[A-Za-z0-9_-]{88}$' }), 'open incidents cursor nullable schema must be exact');
+  assert(isDeepStrictEqual(page.allOf, [{ if: { properties: { items: { maxItems: 0 } } }, then: { properties: { nextCursor: { const: null } } } }]), 'open incidents empty continuation rule must be exact');
+  const incident = document.components.schemas.MonitorOpenIncident;
+  assertObjectShape(incident, ['incidentId', 'monitorId', 'openedAt', 'openingReason'], ['incidentId', 'monitorId', 'openedAt', 'openingReason'], 'MonitorOpenIncident');
+  assertStringFormat(incident.properties.incidentId, 'uuid', 'MonitorOpenIncident.incidentId');
+  assertStringFormat(incident.properties.monitorId, 'uuid', 'MonitorOpenIncident.monitorId');
+  assertStringFormat(incident.properties.openedAt, 'date-time', 'MonitorOpenIncident.openedAt');
+  assertStringEnum(incident.properties.openingReason, ['unexpected_http_status', 'probe_failure'], 'MonitorOpenIncident.openingReason');
+  const nonzeroUuid = (value) => typeof value === 'string'
+    && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)
+    && value !== '00000000-0000-0000-0000-0000-000000000000';
+  for (const name of ['page', 'empty']) {
+    const value = readJSONFixture(repositoryRoot, 'open-incidents-' + name + '.json');
+    assertExactKeys(value, ['items', 'nextCursor'], 'open incidents page fixture');
+    assert(Array.isArray(value.items) && value.items.length <= 50, 'open incidents item count');
+    assert(value.nextCursor === null || (typeof value.nextCursor === 'string' && /^[A-Za-z0-9_-]{88}$/.test(value.nextCursor)), 'open incidents cursor representation');
+    assert(value.items.length > 0 || value.nextCursor === null, 'open incidents empty continuation must be null');
+    const seen = new Set();
+    for (const item of value.items) {
+      assert(isObject(item), 'open incidents item must be an object');
+      assertExactKeys(item, ['incidentId', 'monitorId', 'openedAt', 'openingReason'], 'open incidents item');
+      assert(nonzeroUuid(item.incidentId), 'open incidents incidentId must be a nonzero UUID');
+      assert(nonzeroUuid(item.monitorId), 'open incidents monitorId must be a nonzero UUID');
+      assert(!seen.has(item.incidentId), 'open incidents duplicate incident ID');
+      seen.add(item.incidentId);
+      assertFixtureString(item.openedAt, 'open incidents openedAt');
+      assertUTCTimestamp(item.openedAt, 'open incidents openedAt');
+      assert(['unexpected_http_status', 'probe_failure'].includes(item.openingReason), 'open incidents openingReason must be a closed reason');
     }
   }
 }

@@ -20,6 +20,7 @@ const resolvedIncident = {
 };
 function client(): MonitorClient {
   return {
+    listOpenIncidents: vi.fn(),
     getIncidents: vi.fn().mockResolvedValue({
       kind: 'success',
       data: { items: [openIncident], nextCursor: null },

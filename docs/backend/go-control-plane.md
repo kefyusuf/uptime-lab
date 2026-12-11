@@ -75,7 +75,10 @@ DELETE /monitors/{monitorId}
 GET  /monitors/{monitorId}/history
 PATCH /monitors/{monitorId}
 GET  /monitors/{monitorId}/incidents
+GET  /incidents
 ~~~
+
+`GET /incidents` returns one bounded page of currently open incidents across all monitors (newest first, keyset cursor, at most one open incident per monitor), served by the partial `incidents_open_order_idx` index from migration 00008.
 
 The internal Checker surface is:
 

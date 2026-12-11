@@ -958,6 +958,97 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /incidents:
+    get:
+      operationId: listOpenIncidents
+      security:
+        - bearerAuth: []
+      summary: List currently open incidents across monitors
+      description: >
+        Bounded page of currently open durable incidents across all Monitors,
+        ordered by opening instant descending then Incident UUID descending.
+        Default 20 and at most 50 rows. Only incidents without a resolution
+        are included, and at most one open incident exists per Monitor. A
+        cursor is a strict versioned ordering position, not an authorization
+        or snapshot guarantee. Only optional limit and cursor query keys,
+        each once in either order, are accepted. Reject noncanonical decimal
+        limits, empty queries/values, duplicate or unknown keys, percent
+        escapes, plus signs, semicolons, whitespace and query bodies. Raw
+        queries are at most 128 ASCII bytes. HEAD is unsupported. All matched
+        responses use no-store.
+      x-max-response-body-bytes: 245760
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Canonical decimal integer without signs or leading zeroes.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: cursor
+          in: query
+          required: false
+          description: >
+            Unpadded base64url of version3, persisted UTC microsecond opening
+            instant and nonzero canonical Incident UUID. No client time
+            reconstruction.
+          schema:
+            type: string
+            minLength: 88
+            maxLength: 88
+            pattern: '^[A-Za-z0-9_-]{88}$'
+      responses:
+        '401':
+          description: Missing or invalid public API credentials.
+          headers:
+            WWW-Authenticate:
+              schema: { type: string, const: Bearer }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '200':
+          description: Bounded open-incident page; no open incidents is a successful empty page.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MonitorOpenIncidentsPage'
+        '400':
+          description: Invalid open incident request or cursor.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Open incident persistence read failed.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '405':
+          description: Unsupported method.
+          headers:
+            Allow:
+              schema: { type: string, const: 'GET' }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
 components:
   securitySchemes:
     bearerAuth:
@@ -1340,6 +1431,50 @@ components:
           maxLength: 88
           pattern: '^[A-Za-z0-9_-]{88}$'
           description: Last included key when more incidents exist, otherwise null.
+      allOf:
+        - if:
+            properties:
+              items: { maxItems: 0 }
+          then:
+            properties:
+              nextCursor: { const: null }
+    MonitorOpenIncident:
+      type: object
+      additionalProperties: false
+      required: [incidentId, monitorId, openedAt, openingReason]
+      properties:
+        incidentId:
+          type: string
+          format: uuid
+          description: Stable nonzero incident UUID.
+        monitorId:
+          type: string
+          format: uuid
+          description: Stable monitor UUID that owns the open incident.
+        openedAt:
+          type: string
+          format: date-time
+          description: Persisted UTC opening instant.
+        openingReason:
+          type: string
+          enum: [unexpected_http_status, probe_failure]
+          description: Classified failure reason that opened the incident.
+    MonitorOpenIncidentsPage:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/MonitorOpenIncident'
+        nextCursor:
+          type: [string, 'null']
+          minLength: 88
+          maxLength: 88
+          pattern: '^[A-Za-z0-9_-]{88}$'
+          description: Last included key when more open incidents exist, otherwise null.
       allOf:
         - if:
             properties:

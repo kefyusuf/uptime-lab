@@ -22,6 +22,9 @@ func TestIncidentsMigrationUpDown(t *testing.T) {
 	assertIncidentTablesExist(t, ctx, db, true)
 
 	if _, err := provider.Down(ctx); err != nil {
+		t.Fatalf("open incidents index Down() error = %v", err)
+	}
+	if _, err := provider.Down(ctx); err != nil {
 		t.Fatalf("index hardening Down() error = %v", err)
 	}
 	if _, err := provider.Down(ctx); err != nil {
@@ -156,7 +159,7 @@ func TestIncidentsSchemaAndInvariants(t *testing.T) {
 	})
 }
 
-func TestIncidentsCompatibilitySevenMigrationSet(t *testing.T) {
+func TestIncidentsCompatibilityEightMigrationSet(t *testing.T) {
 	db := openIntegrationDB(t)
 	resetMigrationState(t, db)
 	applyMigrationsUp(t, db)
@@ -166,7 +169,7 @@ func TestIncidentsCompatibilitySevenMigrationSet(t *testing.T) {
 
 	checker := mustCompatibilityChecker(t, db)
 	if err := checker.Check(ctx); err != nil {
-		t.Fatalf("Check() error = %v, want nil for the seven-migration set", err)
+		t.Fatalf("Check() error = %v, want nil for the eight-migration set", err)
 	}
 
 	provider, err := NewProvider(db)
@@ -178,7 +181,7 @@ func TestIncidentsCompatibilitySevenMigrationSet(t *testing.T) {
 		versions = append(versions, source.Version)
 	}
 	sort.Slice(versions, func(i, j int) bool { return versions[i] < versions[j] })
-	want := []int64{1, 2, 3, 4, 5, 6, 7}
+	want := []int64{1, 2, 3, 4, 5, 6, 7, 8}
 	if len(versions) != len(want) {
 		t.Fatalf("migration versions = %v, want %v", versions, want)
 	}
@@ -291,13 +294,13 @@ func assertMonitoringColumns(t *testing.T, table string, got, want []monitoringC
 func assertIncidentsIndexes(t *testing.T, ctx context.Context, db *sql.DB) {
 	t.Helper()
 	got := monitoringIndexes(t, ctx, db, "incidents")
-	for _, name := range []string{"incidents_pkey", "incidents_one_open_per_monitor_idx", "incidents_monitor_opened_idx", "incidents_opened_by_check_idx", "incidents_resolved_by_check_idx"} {
+	for _, name := range []string{"incidents_pkey", "incidents_one_open_per_monitor_idx", "incidents_monitor_opened_idx", "incidents_opened_by_check_idx", "incidents_resolved_by_check_idx", "incidents_open_order_idx"} {
 		if _, ok := got[name]; !ok {
 			t.Fatalf("missing incidents index %q; got %#v", name, got)
 		}
 	}
-	if len(got) != 5 {
-		t.Fatalf("incidents index count = %d, want 5: %#v", len(got), got)
+	if len(got) != 6 {
+		t.Fatalf("incidents index count = %d, want 6: %#v", len(got), got)
 	}
 	openedBy := got["incidents_opened_by_check_idx"]
 	if !strings.Contains(openedBy, "(opened_by_check_id)") || !strings.Contains(openedBy, "(opened_by_check_id IS NOT NULL)") {
@@ -314,6 +317,10 @@ func assertIncidentsIndexes(t *testing.T, ctx context.Context, db *sql.DB) {
 	opened := got["incidents_monitor_opened_idx"]
 	if !strings.Contains(opened, "(monitor_id, opened_at DESC, id DESC)") {
 		t.Fatalf("opened keyset index definition = %q", opened)
+	}
+	openOrder := got["incidents_open_order_idx"]
+	if !strings.Contains(openOrder, "(opened_at DESC, id DESC)") || !strings.Contains(openOrder, "(resolved_at IS NULL)") {
+		t.Fatalf("open-order index definition = %q", openOrder)
 	}
 }
 
