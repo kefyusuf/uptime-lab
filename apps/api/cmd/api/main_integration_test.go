@@ -54,10 +54,11 @@ func TestProductionMonitoringCompositionAgainstPostgreSQL(t *testing.T) {
 		t.Fatalf("pool.Ping() error = %v", err)
 	}
 
-	product, readiness, sqlDB, err := composeMonitoring(pool)
+	publicHandler, internalHandler, readiness, sqlDB, err := composeMonitoring(pool)
 	if err != nil {
 		t.Fatalf("composeMonitoring() error = %v", err)
 	}
+	product := testProductRouter(publicHandler, internalHandler)
 	sqlClosed := false
 	defer func() {
 		if !sqlClosed {
@@ -725,10 +726,11 @@ func TestCompositionServesConfirmedAvailability(t *testing.T) {
 		t.Fatalf("pool.Ping() error = %v", err)
 	}
 
-	product, readiness, sqlDB, err := composeMonitoring(pool)
+	publicHandler, internalHandler, readiness, sqlDB, err := composeMonitoring(pool)
 	if err != nil {
 		t.Fatalf("composeMonitoring() error = %v", err)
 	}
+	product := testProductRouter(publicHandler, internalHandler)
 	defer sqlDB.Close()
 
 	provider, err := migrations.NewProvider(sqlDB)
@@ -993,10 +995,11 @@ func TestCompositionServesIncidents(t *testing.T) {
 		t.Fatalf("pool.Ping() error = %v", err)
 	}
 
-	product, readiness, sqlDB, err := composeMonitoring(pool)
+	publicHandler, internalHandler, readiness, sqlDB, err := composeMonitoring(pool)
 	if err != nil {
 		t.Fatalf("composeMonitoring() error = %v", err)
 	}
+	product := testProductRouter(publicHandler, internalHandler)
 	defer sqlDB.Close()
 
 	provider, err := migrations.NewProvider(sqlDB)

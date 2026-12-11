@@ -3,13 +3,28 @@
 use std::{error::Error, fmt, fs, path::PathBuf};
 
 use checker_core::{EventSink, WorkerEvent};
+use control_plane_client::AuthToken;
 
 pub const READY_MARKER_PATH: &str = "/run/uptime-lab/ready";
 pub const CONTROL_PLANE_URL_ENV: &str = "UPTIME_LAB_CONTROL_PLANE_URL";
+pub const CONTROL_PLANE_AUTH_TOKEN_ENV: &str = "UPTIME_LAB_INTERNAL_AUTH_TOKEN";
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+const MIN_AUTH_TOKEN_LENGTH: usize = 16;
+
+#[derive(Clone, Eq, PartialEq)]
 pub struct CheckerConfig {
     control_plane_base_url: String,
+    control_plane_auth_token: Option<AuthToken>,
+}
+
+impl fmt::Debug for CheckerConfig {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("CheckerConfig")
+            .field("control_plane_base_url", &self.control_plane_base_url)
+            .field("control_plane_auth_token", &self.control_plane_auth_token)
+            .finish()
+    }
 }
 
 impl CheckerConfig {
@@ -25,11 +40,29 @@ impl CheckerConfig {
 
         Ok(Self {
             control_plane_base_url: value.to_string(),
+            control_plane_auth_token: None,
         })
+    }
+
+    pub fn with_auth_token(mut self, raw: Option<String>) -> Result<Self, ConfigError> {
+        if let Some(token) = raw {
+            if token.len() < MIN_AUTH_TOKEN_LENGTH
+                || token.trim() != token
+                || token.chars().any(|c| c.is_whitespace() || c.is_control())
+            {
+                return Err(ConfigError::InvalidAuthToken);
+            }
+            self.control_plane_auth_token = Some(AuthToken::new(token));
+        }
+        Ok(self)
     }
 
     pub fn control_plane_base_url(&self) -> &str {
         &self.control_plane_base_url
+    }
+
+    pub fn control_plane_auth_token(&self) -> Option<&AuthToken> {
+        self.control_plane_auth_token.as_ref()
     }
 }
 
@@ -37,6 +70,7 @@ impl CheckerConfig {
 pub enum ConfigError {
     MissingControlPlaneUrl,
     InvalidControlPlaneUrl,
+    InvalidAuthToken,
 }
 
 impl fmt::Display for ConfigError {
@@ -44,6 +78,7 @@ impl fmt::Display for ConfigError {
         formatter.write_str(match self {
             Self::MissingControlPlaneUrl => "control-plane base URL is required",
             Self::InvalidControlPlaneUrl => "control-plane base URL is invalid",
+            Self::InvalidAuthToken => "control-plane auth token is invalid",
         })
     }
 }

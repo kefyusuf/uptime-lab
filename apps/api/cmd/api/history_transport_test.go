@@ -71,7 +71,7 @@ func (stub *latestRecordRepositoryStub) RecentTerminalByMonitorID(context.Contex
 func startHistoryTransportServer(t *testing.T, history *transportHistoryUseCase) string {
 	t.Helper()
 	public := monitoringhttp.NewHandlerWithHistory(nil, nil, nil, nil, nil, nil, nil, nil, history)
-	server := httpserver.New("", nil, newProductRouter(public, http.NotFoundHandler()))
+	server := httpserver.New("", nil, testProductRouter(public, http.NotFoundHandler()))
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

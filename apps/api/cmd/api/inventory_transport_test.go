@@ -25,7 +25,7 @@ func (repository *transportInventoryRepository) Candidates(context.Context, *por
 func TestProductionInventoryRejectsRawPathAliasesWithoutRedirect(t *testing.T) {
 	repository := &transportInventoryRepository{}
 	public := monitoringhttp.NewHandlerWithInventory(nil, nil, nil, nil, application.NewListMonitors(repository))
-	server := httpserver.New("", nil, newProductRouter(public, http.NotFoundHandler()))
+	server := httpserver.New("", nil, testProductRouter(public, http.NotFoundHandler()))
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

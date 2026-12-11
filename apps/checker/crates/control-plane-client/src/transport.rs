@@ -77,15 +77,44 @@ impl fmt::Display for ClientConfigError {
 
 impl Error for ClientConfigError {}
 
+/// Bearer credential for the internal control-plane listener. Its `Debug`
+/// representation is always redacted so the secret cannot leak into logs.
+#[derive(Clone, Eq, PartialEq)]
+pub struct AuthToken(String);
+
+impl AuthToken {
+    pub fn new(value: impl Into<String>) -> Self {
+        Self(value.into())
+    }
+
+    pub fn header_value(&self) -> String {
+        format!("Bearer {}", self.0)
+    }
+}
+
+impl fmt::Debug for AuthToken {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("[redacted]")
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct StdHttpTransport {
     host: String,
     port: u16,
     host_header: String,
+    auth_token: Option<AuthToken>,
 }
 
 impl StdHttpTransport {
     pub fn connect(base_url: &str) -> Result<Self, ClientConfigError> {
+        Self::connect_with_auth_token(base_url, None)
+    }
+
+    pub fn connect_with_auth_token(
+        base_url: &str,
+        auth_token: Option<AuthToken>,
+    ) -> Result<Self, ClientConfigError> {
         let authority = base_url
             .strip_prefix("http://")
             .ok_or(ClientConfigError::InvalidBaseUrl)?;
@@ -111,6 +140,7 @@ impl StdHttpTransport {
             host,
             port,
             host_header,
+            auth_token,
         })
     }
 }
@@ -134,6 +164,17 @@ impl Transport for StdHttpTransport {
             .set_nodelay(true)
             .map_err(|_| TransportError::BeforeSend)?;
 
+        let effective_request;
+        let request = if let Some(token) = &self.auth_token {
+            let mut owned = request.clone();
+            owned
+                .headers
+                .push(("authorization".to_string(), token.header_value()));
+            effective_request = owned;
+            &effective_request
+        } else {
+            request
+        };
         let bytes = encode_request(request, &self.host_header);
         let sent = write_with_deadline(&mut stream, &bytes, deadline, shutdown)?;
         let (head, body_prefix) = read_response_head(&mut stream, deadline, shutdown)

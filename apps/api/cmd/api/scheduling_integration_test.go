@@ -21,10 +21,11 @@ func TestSchedulingCompositionPersistsState(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	product, _, sqlDB, err := composeMonitoring(pool)
+	publicHandler, internalHandler, _, sqlDB, err := composeMonitoring(pool)
 	if err != nil {
 		t.Fatal(err)
 	}
+	product := testProductRouter(publicHandler, internalHandler)
 	defer sqlDB.Close()
 	provider, err := migrations.NewProvider(sqlDB)
 	if err != nil {
@@ -54,10 +55,11 @@ func TestSchedulingCompositionPersistsState(t *testing.T) {
 		if paused != (state == "paused") {
 			t.Fatal("write not persisted", state, paused)
 		}
-		fresh, _, freshDB, err := composeMonitoring(pool)
+		freshPublic, freshInternal, _, freshDB, err := composeMonitoring(pool)
 		if err != nil {
 			t.Fatal(err)
 		}
+		fresh := testProductRouter(freshPublic, freshInternal)
 		read := httptest.NewRecorder()
 		fresh.ServeHTTP(read, httptest.NewRequest("GET", path, nil))
 		freshDB.Close()

@@ -30,7 +30,7 @@ func (r *transportSchedulingRepository) SetScheduling(_ context.Context, _ domai
 func TestSchedulingProductionTransport(t *testing.T) {
 	r := &transportSchedulingRepository{}
 	public := monitoringhttp.NewHandlerWithScheduling(nil, nil, nil, nil, nil, application.NewGetMonitorScheduling(r), application.NewSetMonitorScheduling(r))
-	server := httpserver.New("", nil, newProductRouter(public, http.NotFoundHandler()))
+	server := httpserver.New("", nil, testProductRouter(public, http.NotFoundHandler()))
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

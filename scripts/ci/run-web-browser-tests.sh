@@ -92,7 +92,7 @@ browser delete-register
 DELETION_ID="$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8")).deletion.monitorId' "$WEB_BROWSER_ARTIFACT")"
 deletion() { node "$ROOT/scripts/ci/web-deletion-evidence.mjs" "$1" "$WEB_BROWSER_ARTIFACT" "${@:2}"; }
 sql "UPDATE monitoring.monitors SET paused=true WHERE id <> '$DELETION_ID';" >/dev/null
-claim_json="$(compose exec -T api wget -q -O - --post-data= http://127.0.0.1:8080/internal/checks/claim)"
+claim_json="$(compose exec -T api sh -c 'wget -q -O - --post-data= --header="Authorization: Bearer $UPTIME_LAB_INTERNAL_AUTH_TOKEN" http://127.0.0.1:8081/internal/checks/claim')"
 printf '%s' "$claim_json" > "$WORK/claim.json"
 deletion record-claim "$WORK/claim.json"
 browser delete
@@ -106,7 +106,7 @@ done
 compose exec -T web node --input-type=module -e 'const id=process.argv[1];const paths={monitor:"/monitors/"+id,availability:"/monitors/"+id+"/availability",latestResult:"/monitors/"+id+"/latest-result",scheduling:"/monitors/"+id+"/scheduling"};const out={};for(const name of Object.keys(paths)){const response=await fetch("http://api:8080"+paths[name]);out[name]=response.status;}console.log(JSON.stringify(out));' "$DELETION_ID" > "$WORK/deletion-reads.json"
 deletion record-reads "$WORK/deletion-reads.json"
 CLAIMED_CHECK="$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8")).deletion.checkRunsBeforeDelete[0]' "$WEB_BROWSER_ARTIFACT")"
-compose exec -T web node --input-type=module -e 'const check=process.argv[1];const response=await fetch("http://api:8080/internal/checks/"+check+"/result",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({kind:"http_response",durationMs:123,httpStatus:204})});console.log(JSON.stringify({status:response.status,attempts:1}));' "$CLAIMED_CHECK" > "$WORK/deletion-delivery.json"
+compose exec -T web node --input-type=module -e 'const check=process.argv[1],token=process.argv[2];const response=await fetch("http://api:8081/internal/checks/"+check+"/result",{method:"PUT",headers:{"content-type":"application/json",authorization:"Bearer "+token},body:JSON.stringify({kind:"http_response",durationMs:123,httpStatus:204})});console.log(JSON.stringify({status:response.status,attempts:1}));' "$CLAIMED_CHECK" "${UPTIME_LAB_INTERNAL_AUTH_TOKEN:-uptime_lab_internal_local}" > "$WORK/deletion-delivery.json"
 deletion record-delivery "$WORK/deletion-delivery.json"
 DELETION_ROWS_SQL="$(deletion sql-rows)"
 compose exec -T db sh -lc 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "$1"' sh "$DELETION_ROWS_SQL" > "$WORK/deletion-rows.json"
@@ -153,7 +153,7 @@ compose stop checker
 # claim to hand out the edited target.
 claimed=false
 for ((attempt=1;attempt<=120;attempt++));do
-  if compose exec -T api wget -q -O - --post-data= http://127.0.0.1:8080/internal/checks/claim > "$WORK/edit-claim.json" 2>/dev/null && edit record-claim "$WORK/edit-claim.json" 2>/dev/null;then claimed=true;break;fi;sleep 1
+  if compose exec -T api sh -c 'wget -q -O - --post-data= --header="Authorization: Bearer $UPTIME_LAB_INTERNAL_AUTH_TOKEN" http://127.0.0.1:8081/internal/checks/claim' > "$WORK/edit-claim.json" 2>/dev/null && edit record-claim "$WORK/edit-claim.json" 2>/dev/null;then claimed=true;break;fi;sleep 1
 done
 [[ "$claimed" == true ]] || { printf 'Post-edit claim did not probe the edited target\n' >&2;exit 1; }
 API_CONTAINER="$(compose ps -q api)"
@@ -212,11 +212,11 @@ sql "UPDATE monitoring.monitors SET paused=true WHERE id <> '$INCIDENT_ID';" >/d
 # next claim is immediately due, yet under the 120s availability freshness gate.
 incident_drive() {
   local status="$1" claim_json check_id
-  claim_json="$(compose exec -T api wget -q -O - --post-data= http://127.0.0.1:8080/internal/checks/claim)"
+  claim_json="$(compose exec -T api sh -c 'wget -q -O - --post-data= --header="Authorization: Bearer $UPTIME_LAB_INTERNAL_AUTH_TOKEN" http://127.0.0.1:8081/internal/checks/claim')"
   printf '%s' "$claim_json" > "$WORK/incident-claim.json"
   incident record-claim "$WORK/incident-claim.json"
   check_id="$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8")).checkId' "$WORK/incident-claim.json")"
-  compose exec -T web node --input-type=module -e 'const check=process.argv[1],status=+process.argv[2];const response=await fetch("http://api:8080/internal/checks/"+check+"/result",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({kind:"http_response",durationMs:10,httpStatus:status})});if(response.status!==204)throw new Error("Incident submit failed "+response.status);' "$check_id" "$status"
+  compose exec -T web node --input-type=module -e 'const check=process.argv[1],status=+process.argv[2],token=process.argv[3];const response=await fetch("http://api:8081/internal/checks/"+check+"/result",{method:"PUT",headers:{"content-type":"application/json",authorization:"Bearer "+token},body:JSON.stringify({kind:"http_response",durationMs:10,httpStatus:status})});if(response.status!==204)throw new Error("Incident submit failed "+response.status);' "$check_id" "$status" "${UPTIME_LAB_INTERNAL_AUTH_TOKEN:-uptime_lab_internal_local}"
   sql "UPDATE monitoring.check_runs SET issued_at=issued_at-interval '70 seconds',deadline_at=deadline_at-interval '70 seconds',completed_at=completed_at-interval '70 seconds' WHERE id='$check_id';" >/dev/null
 }
 incident_drive 500

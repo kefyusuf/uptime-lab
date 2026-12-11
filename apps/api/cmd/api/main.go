@@ -2,13 +2,14 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 	"uuid"
@@ -40,6 +41,7 @@ func run() int {
 			"invalid runtime configuration",
 			"event", "startup_failed",
 			"stage", "config",
+			"error", err,
 		)
 		return 1
 	}
@@ -55,34 +57,59 @@ func run() int {
 			"database pool configuration failed",
 			"event", "startup_failed",
 			"stage", "database",
+			"error", err,
 		)
 		return 1
 	}
 	defer pool.Close()
 
-	product, readiness, migrationDB, err := composeMonitoring(pool)
+	publicHandler, internalHandler, readiness, migrationDB, err := composeMonitoring(pool)
 	if err != nil {
 		logger.Error(
 			"monitoring runtime composition failed",
 			"event", "startup_failed",
 			"stage", "monitoring",
+			"error", err,
 		)
 		return 1
 	}
 	defer migrationDB.Close()
 
-	server := httpserver.New(runtimeConfig.HTTPAddr, readiness, product)
-
-	logger.Info(
-		"HTTP server starting",
-		"event", "startup",
-		"http_addr", runtimeConfig.HTTPAddr,
+	metrics := httpserver.NewMetrics()
+	metrics.SetPoolStatsFunc(func() httpserver.PoolStats {
+		stats := pool.Stat()
+		return httpserver.PoolStats{
+			MaxConns:      stats.MaxConns(),
+			TotalConns:    stats.TotalConns(),
+			AcquiredConns: stats.AcquiredConns(),
+			IdleConns:     stats.IdleConns(),
+		}
+	})
+	options := httpserver.Options{
+		Logger:    logger,
+		Metrics:   metrics,
+		RateLimit: httpserver.NewRateLimiter(120, 60),
+	}
+	publicServer := httpserver.NewWithOptions(runtimeConfig.HTTPAddr, readiness, publicHandler, options)
+	internalServer := httpserver.NewWithOptions(
+		runtimeConfig.InternalHTTPAddr,
+		nil,
+		internalAuth(runtimeConfig.InternalAuthToken, internalHandler),
+		options,
 	)
 
-	if err := server.Run(ctx); err != nil {
+	logger.Info(
+		"HTTP servers starting",
+		"event", "startup",
+		"http_addr", runtimeConfig.HTTPAddr,
+		"internal_http_addr", runtimeConfig.InternalHTTPAddr,
+	)
+
+	if err := runServers(ctx, publicServer, internalServer); err != nil {
 		logger.Error(
 			"HTTP server failed",
 			"event", "server_failed",
+			"error", err,
 		)
 		return 1
 	}
@@ -94,12 +121,70 @@ func run() int {
 	return 0
 }
 
-func composeMonitoring(pool *pgxpool.Pool) (http.Handler, *migrations.CompatibilityChecker, *sql.DB, error) {
+// runServers runs every server on the shared context and returns the first
+// failure after all servers have stopped.
+func runServers(ctx context.Context, servers ...*httpserver.Server) error {
+	results := make(chan error, len(servers))
+	for _, server := range servers {
+		go func(server *httpserver.Server) {
+			results <- server.Run(ctx)
+		}(server)
+	}
+	var firstErr error
+	for range servers {
+		if err := <-results; err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+// internalAuth requires a constant-time-matched bearer token when one is
+// configured. With no token the internal listener is loopback-bound by
+// configuration guardrail and requests pass through.
+func internalAuth(token string, next http.Handler) http.Handler {
+	if token == "" {
+		return next
+	}
+	expected := []byte("Bearer " + token)
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		presented := []byte(request.Header.Get("Authorization"))
+		if subtle.ConstantTimeCompare(presented, expected) != 1 {
+			writer.Header().Set("WWW-Authenticate", "Bearer")
+			writeInternalProblem(writer, http.StatusUnauthorized, "The checker credentials are invalid.")
+			return
+		}
+		next.ServeHTTP(writer, request)
+	})
+}
+
+func writeInternalProblem(writer http.ResponseWriter, status int, detail string) {
+	payload, err := json.Marshal(struct {
+		Type   string `json:"type"`
+		Title  string `json:"title"`
+		Status int    `json:"status"`
+		Detail string `json:"detail"`
+	}{
+		Type:   "about:blank",
+		Title:  http.StatusText(status),
+		Status: status,
+		Detail: detail,
+	})
+	if err != nil {
+		writer.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	writer.Header().Set("Content-Type", "application/problem+json")
+	writer.WriteHeader(status)
+	_, _ = writer.Write(payload)
+}
+
+func composeMonitoring(pool *pgxpool.Pool) (http.Handler, http.Handler, *migrations.CompatibilityChecker, *sql.DB, error) {
 	migrationDB := stdlib.OpenDBFromPool(pool)
 	readiness, err := migrations.NewCompatibilityChecker(migrationDB)
 	if err != nil {
 		_ = migrationDB.Close()
-		return nil, nil, nil, fmt.Errorf("construct schema compatibility checker: %w", err)
+		return nil, nil, nil, nil, fmt.Errorf("construct schema compatibility checker: %w", err)
 	}
 
 	repository := monitoringpostgres.NewRepository(pool)
@@ -123,9 +208,8 @@ func composeMonitoring(pool *pgxpool.Pool) (http.Handler, *migrations.Compatibil
 		executionModule.ClaimDueCheck,
 		executionModule.SubmitCheckResult,
 	)
-	product := newProductRouter(publicHandler, internalHandler)
 
-	return product, readiness, migrationDB, nil
+	return publicHandler, internalHandler, readiness, migrationDB, nil
 }
 
 func newMonitorID() (domain.MonitorID, error) {
@@ -138,23 +222,6 @@ func newCheckID() (domain.CheckID, error) {
 
 func newIncidentID() (domain.IncidentID, error) {
 	return domain.NewIncidentID(uuid.NewV7())
-}
-
-func newProductRouter(publicHandler, internalHandler http.Handler) http.Handler {
-	if publicHandler == nil {
-		publicHandler = http.NotFoundHandler()
-	}
-	if internalHandler == nil {
-		internalHandler = http.NotFoundHandler()
-	}
-
-	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if strings.HasPrefix(request.URL.Path, "/internal/checks/") {
-			internalHandler.ServeHTTP(writer, request)
-			return
-		}
-		publicHandler.ServeHTTP(writer, request)
-	})
 }
 
 func productionClock() time.Time {

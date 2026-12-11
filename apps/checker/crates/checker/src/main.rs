@@ -2,7 +2,9 @@
 
 use std::{env, error::Error, process, sync::Arc};
 
-use checker::{CONTROL_PLANE_URL_ENV, CheckerConfig, LifecycleEventSink};
+use checker::{
+    CONTROL_PLANE_AUTH_TOKEN_ENV, CONTROL_PLANE_URL_ENV, CheckerConfig, LifecycleEventSink,
+};
 use checker_core::{ShutdownToken, ThreadSleeper, Worker};
 use control_plane_client::ControlPlaneClient;
 use probe_http::HttpProbe;
@@ -16,10 +18,14 @@ fn main() {
 
 fn run() -> Result<(), Box<dyn Error>> {
     let raw_control_plane = env::var(CONTROL_PLANE_URL_ENV).ok();
-    let config = CheckerConfig::parse(raw_control_plane.as_deref())?;
+    let raw_token = env::var(CONTROL_PLANE_AUTH_TOKEN_ENV)
+        .ok()
+        .filter(|value| !value.is_empty());
+    let config = CheckerConfig::parse(raw_control_plane.as_deref())?.with_auth_token(raw_token)?;
 
-    let control_plane = Arc::new(ControlPlaneClient::connect(
+    let control_plane = Arc::new(ControlPlaneClient::connect_with_auth_token(
         config.control_plane_base_url(),
+        config.control_plane_auth_token().cloned(),
     )?);
     let probe = Arc::new(HttpProbe::new());
     let sleeper = Arc::new(ThreadSleeper);

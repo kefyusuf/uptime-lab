@@ -154,6 +154,8 @@ services:
       dockerfile: apps/api/Dockerfile
     environment:
       UPTIME_LAB_HTTP_ADDR: ":8080"
+      UPTIME_LAB_INTERNAL_HTTP_ADDR: ":8081"
+      UPTIME_LAB_INTERNAL_AUTH_TOKEN: ${UPTIME_LAB_INTERNAL_AUTH_TOKEN:-uptime_lab_internal_local}
       UPTIME_LAB_LOG_LEVEL: info
       PGHOST: db
       PGPORT: "5432"
@@ -178,7 +180,8 @@ services:
       context: .
       dockerfile: apps/checker/Dockerfile
     environment:
-      UPTIME_LAB_CONTROL_PLANE_URL: http://api:8080
+      UPTIME_LAB_CONTROL_PLANE_URL: http://api:8081
+      UPTIME_LAB_INTERNAL_AUTH_TOKEN: ${UPTIME_LAB_INTERNAL_AUTH_TOKEN:-uptime_lab_internal_local}
     init: true
     read_only: true
     tmpfs:
@@ -391,7 +394,7 @@ replace_literal_once "$TMP/repo/compose.yaml" "      dockerfile: apps/checker/Do
 expect_failure "Checker wrong Dockerfile path fails" "$CHECKER" "$TMP/repo"
 
 make_fixture
-mutate_service_line "$TMP/repo/compose.yaml" checker "      UPTIME_LAB_CONTROL_PLANE_URL: http://api:8080" ""
+mutate_service_line "$TMP/repo/compose.yaml" checker "      UPTIME_LAB_CONTROL_PLANE_URL: http://api:8081" ""
 expect_failure "Checker missing control-plane URL fails" "$CHECKER" "$TMP/repo"
 
 make_fixture

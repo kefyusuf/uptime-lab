@@ -9,7 +9,8 @@ use checker_core::{ClaimError, ControlPlane, ProbeOutcome, ShutdownToken, Submit
 
 use json::{Value, parse_flat_object};
 pub use transport::{
-    ClientConfigError, HttpRequest, HttpResponse, StdHttpTransport, Transport, TransportError,
+    AuthToken, ClientConfigError, HttpRequest, HttpResponse, StdHttpTransport, Transport,
+    TransportError,
 };
 
 const OPERATION_TIMEOUT: Duration = Duration::from_secs(5);
@@ -40,8 +41,15 @@ pub struct ControlPlaneClient<T = StdHttpTransport> {
 
 impl ControlPlaneClient<StdHttpTransport> {
     pub fn connect(base_url: &str) -> Result<Self, ClientConfigError> {
+        Self::connect_with_auth_token(base_url, None)
+    }
+
+    pub fn connect_with_auth_token(
+        base_url: &str,
+        auth_token: Option<AuthToken>,
+    ) -> Result<Self, ClientConfigError> {
         Ok(Self {
-            transport: StdHttpTransport::connect(base_url)?,
+            transport: StdHttpTransport::connect_with_auth_token(base_url, auth_token)?,
         })
     }
 }

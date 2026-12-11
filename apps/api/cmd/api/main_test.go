@@ -34,53 +34,87 @@ func TestProductionCheckIDGeneratorReturnsVersion7Identity(t *testing.T) {
 	}
 }
 
-func TestProductRouterDelegatesInternalCheckerPathsWithoutChangingPublicFallback(t *testing.T) {
-	publicCalls := 0
-	internalCalls := 0
+// testProductRouter mounts both handlers on one server for integration and
+// transport tests. Production composition serves them on separate listeners
+// (see run), so this helper exists only to keep adapter integration coverage
+// on a single test server.
+func testProductRouter(publicHandler, internalHandler http.Handler) http.Handler {
+	if publicHandler == nil {
+		publicHandler = http.NotFoundHandler()
+	}
+	if internalHandler == nil {
+		internalHandler = http.NotFoundHandler()
+	}
 
-	publicHandler := http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
-		publicCalls++
-		writer.WriteHeader(http.StatusCreated)
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if len(request.URL.Path) >= len("/internal/checks/") && request.URL.Path[:len("/internal/checks/")] == "/internal/checks/" {
+			internalHandler.ServeHTTP(writer, request)
+			return
+		}
+		publicHandler.ServeHTTP(writer, request)
 	})
-	internalHandler := http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
-		internalCalls++
+}
+
+func TestInternalAuthRequiresMatchingBearerToken(t *testing.T) {
+	calls := 0
+	next := http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		calls++
 		writer.WriteHeader(http.StatusAccepted)
 	})
-	router := newProductRouter(publicHandler, internalHandler)
+	handler := internalAuth("0123456789abcdef0123456789abcdef", next)
 
 	for _, test := range []struct {
-		name         string
-		path         string
-		wantStatus   int
-		wantPublic   int
-		wantInternal int
+		name       string
+		header     string
+		wantStatus int
+		wantCalls  int
 	}{
-		{name: "public monitor collection", path: "/monitors", wantStatus: http.StatusCreated, wantPublic: 1},
-		{name: "internal claim", path: "/internal/checks/claim", wantStatus: http.StatusAccepted, wantInternal: 1},
-		{name: "internal result", path: "/internal/checks/018f22d3-1d6a-7cc0-a37b-46fc3fafd101/result", wantStatus: http.StatusAccepted, wantInternal: 1},
-		{name: "non-internal similar prefix", path: "/internal/checks", wantStatus: http.StatusCreated, wantPublic: 1},
+		{name: "missing token", header: "", wantStatus: http.StatusUnauthorized, wantCalls: 0},
+		{name: "wrong token", header: "Bearer wrong-token-value-0123456789", wantStatus: http.StatusUnauthorized, wantCalls: 0},
+		{name: "wrong scheme", header: "Basic 0123456789abcdef0123456789abcdef", wantStatus: http.StatusUnauthorized, wantCalls: 0},
+		{name: "matching token", header: "Bearer 0123456789abcdef0123456789abcdef", wantStatus: http.StatusAccepted, wantCalls: 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			publicCalls = 0
-			internalCalls = 0
+			calls = 0
 			recorder := httptest.NewRecorder()
-			request := httptest.NewRequest(http.MethodGet, test.path, nil)
+			request := httptest.NewRequest(http.MethodPost, "/internal/checks/claim", nil)
+			if test.header != "" {
+				request.Header.Set("Authorization", test.header)
+			}
 
-			router.ServeHTTP(recorder, request)
+			handler.ServeHTTP(recorder, request)
 
 			if recorder.Code != test.wantStatus {
-				t.Fatalf("status = %d, want %d", recorder.Code, test.wantStatus)
+				t.Fatalf("status = %d, want %d; body=%s", recorder.Code, test.wantStatus, recorder.Body.String())
 			}
-			if publicCalls != test.wantPublic || internalCalls != test.wantInternal {
-				t.Fatalf(
-					"handler calls public/internal = %d/%d, want %d/%d",
-					publicCalls,
-					internalCalls,
-					test.wantPublic,
-					test.wantInternal,
-				)
+			if calls != test.wantCalls {
+				t.Fatalf("next handler calls = %d, want %d", calls, test.wantCalls)
+			}
+			if test.wantStatus == http.StatusUnauthorized {
+				if got := recorder.Header().Get("WWW-Authenticate"); got != "Bearer" {
+					t.Fatalf("WWW-Authenticate = %q, want Bearer", got)
+				}
+				if got := recorder.Header().Get("Content-Type"); got != "application/problem+json" {
+					t.Fatalf("Content-Type = %q, want application/problem+json", got)
+				}
 			}
 		})
+	}
+}
+
+func TestInternalAuthPassesThroughWhenNoTokenConfigured(t *testing.T) {
+	calls := 0
+	next := http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		calls++
+		writer.WriteHeader(http.StatusAccepted)
+	})
+	handler := internalAuth("", next)
+
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/internal/checks/claim", nil))
+
+	if recorder.Code != http.StatusAccepted || calls != 1 {
+		t.Fatalf("status = %d calls = %d, want 202/1", recorder.Code, calls)
 	}
 }
 
