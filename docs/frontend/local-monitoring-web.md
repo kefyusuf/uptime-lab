@@ -1,6 +1,6 @@
 # Local Monitoring Web
 
-The React/TypeScript client in `apps/web` owns presentation and browser interaction. Go owns registration rules, durable state and availability policy; Rust owns bounded execution. Web consumes all ten operations in `contracts/openapi/public.yaml` through its same-origin `/api` gateway.
+The React/TypeScript client in `apps/web` owns presentation and browser interaction. Go owns registration rules, durable state and availability policy; Rust owns bounded execution. Web consumes all eleven operations in `contracts/openapi/public.yaml` through its same-origin `/api` gateway.
 
 `app -> pages -> features -> entities -> shared` is enforced by `scripts/ci/check-web-architecture.mjs`. Features/entities expose entrypoints, generated wire types stay in the monitor adapter, and browser imports cannot reach Node or `server`. The separate Node runtime uses only standard-library modules and serves Vite manifest assets with CSP and no inline scripts.
 
