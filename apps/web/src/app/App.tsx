@@ -15,6 +15,7 @@ import { GlobalIncidentsPage } from '../pages/GlobalIncidentsPage';
 import { SystemPage } from '../pages/SystemPage';
 import { MonitorDetailPage } from '../pages/MonitorDetailPage';
 import { LoginPage } from '../pages/LoginPage';
+import { UsersPage } from '../pages/UsersPage';
 import { navigate, parsePage, subscribeNavigation } from './router';
 
 function focusCreateForm(): void {
@@ -59,11 +60,13 @@ export function App({
         ? 'Incidents · uptime-lab'
         : page.kind === 'system'
           ? 'System · uptime-lab'
-          : page.kind === 'login'
-            ? 'Log in · uptime-lab'
-            : page.kind === 'detail'
-              ? 'Monitor detail · uptime-lab'
-              : 'Page not found · uptime-lab';
+          : page.kind === 'users'
+            ? 'Users · uptime-lab'
+            : page.kind === 'login'
+              ? 'Log in · uptime-lab'
+              : page.kind === 'detail'
+                ? 'Monitor detail · uptime-lab'
+                : 'Page not found · uptime-lab';
 
   const [session, setSession] = useState<SessionState>({ kind: 'loading' });
 
@@ -205,6 +208,23 @@ export function App({
           >
             System
           </a>
+          {user?.role === 'admin' && (
+            <a
+              className={
+                'nav-item' + (page.kind === 'users' ? ' nav-item-active' : '')
+              }
+              href="/users"
+              aria-current={page.kind === 'users' ? 'page' : undefined}
+              onClick={(event) => {
+                if (plainNavigate(event)) {
+                  event.preventDefault();
+                  navigate('/users');
+                }
+              }}
+            >
+              Users
+            </a>
+          )}
         </nav>
         {user && (
           <div className="session-block">
@@ -238,6 +258,17 @@ export function App({
             <GlobalIncidentsPage client={client} onNavigate={navigate} />
           ) : page.kind === 'system' ? (
             <SystemPage client={client} />
+          ) : page.kind === 'users' ? (
+            user?.role === 'admin' ? (
+              <UsersPage client={client} />
+            ) : (
+              <section className="panel">
+                <h1 tabIndex={-1}>Users</h1>
+                <p role="alert" className="message error">
+                  The admin role is required to manage users.
+                </p>
+              </section>
+            )
           ) : page.kind === 'detail' ? (
             <MonitorDetailPage
               key={page.id}

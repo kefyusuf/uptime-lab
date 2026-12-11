@@ -7,6 +7,8 @@ import {
   decodeIncidentPage,
   decodeOpenIncident,
   decodeOpenIncidentPage,
+  decodeUserAdminView,
+  decodeUserListPage,
   decodeSystemStatus,
   decodeLatestResult,
   decodeMonitor,
@@ -201,6 +203,27 @@ describe('public response decoding', () => {
         apiVersion: '0.1.0',
         schemaCompatibility: 'incompatible',
       },
+    );
+  });
+  it('decodeAcceptsUserAdminViews', () => {
+    const admin = fixture('admin-user.json');
+    expect(decodeUserAdminView(admin)).toEqual(admin);
+    expect(decodeUserListPage(fixture('admin-user-list.json'))).toEqual(
+      fixture('admin-user-list.json'),
+    );
+  });
+  it('decodeRejectsMalformedUserAdminShape', () => {
+    const admin = fixture('admin-user.json') as Record<string, unknown>;
+    for (const mutation of [
+      { ...admin, extra: true },
+      { ...admin, role: 'superuser' },
+      { ...admin, disabled: 'no' },
+      { ...admin, id: 'not-a-uuid' },
+      { ...admin, createdAt: '2026-02-30T12:00:00Z' },
+    ])
+      expect(() => decodeUserAdminView(mutation)).toThrow(ResponseDecodeError);
+    expect(() => decodeUserListPage({ items: [admin, admin] })).toThrow(
+      ResponseDecodeError,
     );
   });
   it('decodeRejectsMalformedSystemStatusShape', () => {

@@ -10,6 +10,8 @@ import type {
   MonitorOpenIncidentPage,
   SessionUser,
   SystemStatus,
+  UserAdminView,
+  UserListPage,
 } from './model';
 
 export class ResponseDecodeError extends Error {
@@ -336,4 +338,52 @@ export function decodeSessionUser(value: unknown): SessionUser {
     username: object.username,
     role: object.role,
   };
+}
+
+export function decodeUserAdminView(value: unknown): UserAdminView {
+  const object = record(value, [
+    'id',
+    'username',
+    'role',
+    'disabled',
+    'createdAt',
+  ]);
+  for (const key of ['id', 'username', 'role', 'disabled', 'createdAt']) {
+    if (!Object.hasOwn(object, key)) return fail();
+  }
+  const id = uuid(object.id);
+  if (
+    typeof object.username !== 'string' ||
+    object.username.length === 0 ||
+    object.username.length > 64
+  )
+    return fail();
+  if (
+    object.role !== 'admin' &&
+    object.role !== 'operator' &&
+    object.role !== 'viewer'
+  )
+    return fail();
+  if (typeof object.disabled !== 'boolean') return fail();
+  const createdAt = timestamp(object.createdAt);
+  return {
+    id,
+    username: object.username,
+    role: object.role,
+    disabled: object.disabled,
+    createdAt,
+  };
+}
+
+export function decodeUserListPage(value: unknown): UserListPage {
+  const page = record(value, ['items']);
+  if (!Object.hasOwn(page, 'items')) return fail();
+  if (!Array.isArray(page.items) || page.items.length > 10000) return fail();
+  const items = page.items.map((item) => decodeUserAdminView(item));
+  const seen = new Set<string>();
+  for (const item of items) {
+    if (seen.has(item.id)) return fail();
+    seen.add(item.id);
+  }
+  return { items };
 }

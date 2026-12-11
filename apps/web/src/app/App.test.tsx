@@ -23,6 +23,14 @@ const client: MonitorClient = {
     kind: 'success',
     data: { id, username: 'operator1', role: 'operator' },
   }),
+  listUsers: vi.fn().mockResolvedValue({
+    kind: 'success',
+    data: { items: [] },
+  }),
+  createUser: vi.fn(),
+  setUserRole: vi.fn(),
+  setUserDisabled: vi.fn(),
+  deleteUser: vi.fn(),
   getSystemStatus: vi.fn(),
   listOpenIncidents: vi.fn(),
   getIncidents: vi.fn().mockResolvedValue({
@@ -222,6 +230,28 @@ it('logs out back to the login page', async () => {
   expect(sessionClient.logout).toHaveBeenCalled();
 });
 
+it('shows the Users console entry and page to admins only', async () => {
+  const adminClient: MonitorClient = {
+    ...client,
+    me: vi.fn().mockResolvedValue({
+      kind: 'success',
+      data: { id, username: 'admin1', role: 'admin' },
+    }),
+  };
+  window.history.replaceState(null, '', '/users');
+  render(<App client={adminClient} />);
+  expect(
+    await screen.findByRole('heading', { name: 'Users' }),
+  ).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Users' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  expect(
+    await screen.findByRole('region', { name: 'Operator users' }),
+  ).toBeInTheDocument();
+});
+
 it('hides creation controls from the viewer role', async () => {
   const viewerClient: MonitorClient = {
     ...client,
@@ -238,4 +268,24 @@ it('hides creation controls from the viewer role', async () => {
   expect(screen.queryByLabelText('Target URL')).toBeNull();
   expect(screen.getByText(/viewer role is read-only/)).toBeInTheDocument();
   expect(screen.getByTestId('session-username')).toHaveTextContent('viewer1');
+});
+
+it('hides the Users entry and forbids the page for non-admins', async () => {
+  const viewerClient: MonitorClient = {
+    ...client,
+    me: vi.fn().mockResolvedValue({
+      kind: 'success',
+      data: { id, username: 'viewer1', role: 'viewer' },
+    }),
+  };
+  window.history.replaceState(null, '', '/users');
+  render(<App client={viewerClient} />);
+  expect(
+    await screen.findByRole('heading', { name: 'Users' }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText('The admin role is required to manage users.'),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Users' })).toBeNull();
+  expect(viewerClient.listUsers).not.toHaveBeenCalled();
 });
