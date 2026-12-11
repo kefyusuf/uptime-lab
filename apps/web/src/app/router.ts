@@ -1,7 +1,7 @@
 export type Page =
-  { kind: 'create' } | { kind: 'detail'; id: string } | { kind: 'missing' };
+  { kind: 'list' } | { kind: 'detail'; id: string } | { kind: 'missing' };
 export function parsePage(path: string): Page {
-  if (path === '/') return { kind: 'create' };
+  if (path === '/' || path === '/monitors') return { kind: 'list' };
   const match = /^\/monitors\/([A-Za-z0-9-]+)$/.exec(path);
   return match ? { kind: 'detail', id: match[1] } : { kind: 'missing' };
 }

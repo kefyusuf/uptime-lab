@@ -2,7 +2,7 @@ import type { MonitorClient } from '../entities/monitor';
 import { useRef, useState, type FormEvent } from 'react';
 import { CreateMonitorForm } from '../features/create-monitor';
 import { MonitorInventory } from '../features/monitor-inventory';
-export function CreateMonitorPage({
+export function MonitorsPage({
   client,
   onNavigate,
 }: {
@@ -28,12 +28,14 @@ export function CreateMonitorPage({
   }
   return (
     <div className="create-layout">
-      <section className="panel">
-        <p className="eyebrow">Start monitoring</p>
-        <h1 tabIndex={-1}>Create monitor</h1>
+      <section className="panel" id="create-monitor">
+        <p className="eyebrow">Monitor inventory</p>
+        <h1 tabIndex={-1}>Monitors</h1>
         <p className="intro">
-          Register a target and inspect its most recent assessment.
+          Registered monitors and their latest assessments. Create a monitor to
+          start watching a target.
         </p>
+        <h2>Create monitor</h2>
         <CreateMonitorForm
           client={client}
           onCreated={(monitor) => onNavigate('/monitors/' + monitor.id)}
