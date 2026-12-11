@@ -11,7 +11,7 @@ export interface WebLog {
 }
 type LogSink = (entry: WebLog) => void;
 const csp =
-  "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'";
+  "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 export function createWebServer(
   config: WebConfig,
   assets: AssetIndex,
@@ -55,6 +55,12 @@ export function createWebServer(
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Referrer-Policy', 'no-referrer');
       res.setHeader('Content-Security-Policy', csp);
+      res.setHeader('X-Frame-Options', 'DENY');
+      res.setHeader(
+        'Permissions-Policy',
+        'camera=(), microphone=(), geolocation=(), payment=()',
+      );
+      res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
       if (raw === '/healthz') {
         if (req.method !== 'GET' && req.method !== 'HEAD') {
           gatewayError(res, 405, 'GET, HEAD');
@@ -94,7 +100,7 @@ export function createWebServer(
       socket.end(
         'HTTP/1.1 ' +
           status +
-          ' Error\r\nConnection: close\r\nContent-Type: application/problem+json\r\nCache-Control: no-store\r\nContent-Length: ' +
+          ' Error\r\nConnection: close\r\nContent-Type: application/problem+json\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Length: ' +
           Buffer.byteLength(body) +
           '\r\n\r\n' +
           body,

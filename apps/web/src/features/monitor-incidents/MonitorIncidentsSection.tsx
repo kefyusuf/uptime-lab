@@ -1,5 +1,17 @@
 import { UtcTime, type MonitorClient } from '../../entities/monitor';
 import { useMonitorIncidents } from './useMonitorIncidents';
+
+const openingReasonLabels: Record<string, string> = {
+  unexpected_http_status: 'Unexpected HTTP status',
+  probe_failure: 'Probe failure',
+};
+
+function formatDuration(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  const remainder = seconds % 60;
+  return remainder === 0 ? `${minutes}m` : `${minutes}m ${remainder}s`;
+}
 function windowSeconds(openedAt: string, resolvedAt: string): number {
   return Math.round(
     (new Date(resolvedAt).getTime() - new Date(openedAt).getTime()) / 1000,
@@ -21,7 +33,7 @@ export function MonitorIncidentsSection({
       aria-label="Durable incident history"
       aria-busy={state.kind === 'loading'}
     >
-      <h3>Incident history</h3>
+      <h2>Incident history</h2>
       {state.kind === 'read-error' && <p role="alert">{state.error.message}</p>}
       {ready && state.data.items.length === 0 && (
         <p role="status" data-testid="incidents-empty">
@@ -36,12 +48,17 @@ export function MonitorIncidentsSection({
               data-testid="incident-entry"
               data-incident-id={entry.incidentId}
             >
-              <span data-testid="incident-reason">{entry.openingReason}</span>{' '}
+              <span data-testid="incident-reason">
+                {openingReasonLabels[entry.openingReason] ??
+                  entry.openingReason}
+              </span>{' '}
               {entry.resolvedAt === undefined ? (
                 <span data-testid="incident-open-badge">Open</span>
               ) : (
                 <span data-testid="incident-duration">
-                  {windowSeconds(entry.openedAt, entry.resolvedAt)}s
+                  {formatDuration(
+                    windowSeconds(entry.openedAt, entry.resolvedAt),
+                  )}
                 </span>
               )}{' '}
               <UtcTime value={entry.openedAt} label="Opened at" />

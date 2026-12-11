@@ -1,4 +1,4 @@
-import { useMemo, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { createMonitorClient, type MonitorClient } from '../entities/monitor';
 import { CreateMonitorPage } from '../pages/CreateMonitorPage';
 import { MonitorDetailPage } from '../pages/MonitorDetailPage';
@@ -16,6 +16,17 @@ export function App({
       () => window.location.pathname,
     ),
     page = parsePage(path);
+  const pageKey = page.kind === 'detail' ? page.id : page.kind;
+  const title =
+    page.kind === 'create'
+      ? 'Create monitor · uptime-lab'
+      : page.kind === 'detail'
+        ? 'Monitor detail · uptime-lab'
+        : 'Page not found · uptime-lab';
+  useEffect(() => {
+    document.title = title;
+    document.querySelector<HTMLElement>('#main h1')?.focus();
+  }, [pageKey, title]);
   return (
     <div className="shell">
       <a className="skip-link" href="#main">
@@ -40,7 +51,7 @@ export function App({
           <span className="brand-mark" aria-hidden="true">
             ◉
           </span>
-          <h1>uptime-lab</h1>
+          <span className="brand-name">uptime-lab</span>
         </a>
         <span className="workspace-label">Local workspace</span>
       </header>
@@ -56,7 +67,7 @@ export function App({
           />
         ) : (
           <section className="panel">
-            <h2>Page not found</h2>
+            <h1 tabIndex={-1}>Page not found</h1>
             <p>Return to the registration screen to open a monitor.</p>
           </section>
         )}

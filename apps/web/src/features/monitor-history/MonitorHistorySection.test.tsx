@@ -43,7 +43,7 @@ it('renders terminal entries and disables traversal without a cursor', async () 
     expect(screen.getAllByTestId('history-entry')).toHaveLength(1),
   );
   expect(screen.getAllByTestId('history-kind')[0]).toHaveTextContent(
-    'http_response',
+    'HTTP response',
   );
   expect(
     screen.getByRole('button', { name: 'Next history page' }),

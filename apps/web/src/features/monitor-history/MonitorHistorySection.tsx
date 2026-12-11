@@ -1,4 +1,8 @@
-import { UtcTime, type MonitorClient } from '../../entities/monitor';
+import {
+  UtcTime,
+  resultKindLabels,
+  type MonitorClient,
+} from '../../entities/monitor';
 import { useMonitorHistory } from './useMonitorHistory';
 export function MonitorHistorySection({
   id,
@@ -16,7 +20,7 @@ export function MonitorHistorySection({
       aria-label="Check-run history"
       aria-busy={state.kind === 'loading'}
     >
-      <h3>Check-run history</h3>
+      <h2>Check-run history</h2>
       {state.kind === 'read-error' && <p role="alert">{state.error.message}</p>}
       {ready && state.data.items.length === 0 && (
         <p role="status" data-testid="history-empty">
@@ -31,7 +35,9 @@ export function MonitorHistorySection({
               data-testid="history-entry"
               data-check-id={entry.checkId}
             >
-              <span data-testid="history-kind">{entry.resultKind}</span>{' '}
+              <span data-testid="history-kind">
+                {resultKindLabels[entry.resultKind]}
+              </span>{' '}
               <UtcTime value={entry.completedAt} label="Completion time" />
             </li>
           ))}

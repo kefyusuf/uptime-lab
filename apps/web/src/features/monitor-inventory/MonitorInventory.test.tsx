@@ -69,7 +69,7 @@ it('preserves exact text and local keyboard/modified-click links', async () => {
   });
   render(<MonitorInventory client={client} onNavigate={navigate} />);
   expect(await screen.findByText(row.targetUrl)).toBeVisible();
-  const link = screen.getByRole('link', { name: 'Open monitor ' + row.id });
+  const link = screen.getByRole('link', { name: 'Open detail ' + row.id });
   expect(link).toHaveAttribute('href', '/monitors/' + row.id);
   fireEvent.click(link, { ctrlKey: true });
   expect(navigate).not.toHaveBeenCalled();

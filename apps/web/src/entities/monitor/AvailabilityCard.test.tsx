@@ -24,7 +24,7 @@ it.each(
   ).toBeInTheDocument();
   expect(screen.getByText('Snapshot; refresh to reassess')).toBeInTheDocument();
   expect(screen.getByText('Assessment at')).toBeInTheDocument();
-  expect(screen.getByLabelText('Assessment time')).toHaveAttribute(
+  expect(screen.getByText('Assessment time:').closest('time')).toHaveAttribute(
     'datetime',
     value.evaluatedAt,
   );

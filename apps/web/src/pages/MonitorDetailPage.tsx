@@ -26,11 +26,15 @@ export function MonitorDetailPage({
     heading.current?.focus();
   }, [id]);
   const monitor = reads.monitor.kind === 'success' ? reads.monitor.data : null;
-  const [schedulingID, setSchedulingID] = useState<string | null>(null);
   const [knownTarget, setKnownTarget] = useState<string | null>(null);
-  if (monitor) {
-    if (schedulingID !== id) setSchedulingID(id);
-    if (knownTarget !== monitor.targetUrl) setKnownTarget(monitor.targetUrl);
+  // Retain the last-known target across refreshes so the control subtree
+  // stays mounted (and any in-progress edit survives) while reads reload.
+  // This conditional render-phase adjustment is React's documented pattern
+  // for deriving retained state from a changed value; the effect/ref
+  // alternatives trip the react-hooks lint rules (set-state-in-effect /
+  // refs) and add a cascading render.
+  if (monitor && knownTarget !== monitor.targetUrl) {
+    setKnownTarget(monitor.targetUrl);
   }
   const error = reads.monitor.kind === 'error' ? reads.monitor.error : null;
   return (
@@ -42,9 +46,9 @@ export function MonitorDetailPage({
         <div className="detail-heading">
           <div>
             <p className="eyebrow">Monitor workspace</p>
-            <h2 ref={heading} tabIndex={-1}>
+            <h1 ref={heading} tabIndex={-1}>
               Monitor detail
-            </h2>
+            </h1>
           </div>
           <button onClick={reads.refresh} aria-label="Refresh monitor">
             Refresh
@@ -81,7 +85,7 @@ export function MonitorDetailPage({
           <p role="status">Reading monitor…</p>
         )}
       </section>
-      {schedulingID === id && reads.monitor.kind !== 'error' && knownTarget && (
+      {reads.monitor.kind !== 'error' && knownTarget && (
         <Fragment key={id}>
           <EditMonitorTargetControl
             id={id}

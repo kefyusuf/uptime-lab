@@ -30,7 +30,7 @@ export function CreateMonitorPage({
     <div className="create-layout">
       <section className="panel">
         <p className="eyebrow">Start monitoring</p>
-        <h2>Create monitor</h2>
+        <h1 tabIndex={-1}>Create monitor</h1>
         <p className="intro">
           Register a target and inspect its most recent assessment.
         </p>

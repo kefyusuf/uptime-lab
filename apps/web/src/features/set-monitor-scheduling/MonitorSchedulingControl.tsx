@@ -16,7 +16,7 @@ export function MonitorSchedulingControl({
       aria-label="Monitor scheduling"
       aria-busy={state.kind === 'loading' || state.kind === 'writing'}
     >
-      <h3>Scheduling</h3>
+      <h2>Scheduling</h2>
       <p data-testid="scheduling-state" role="status">
         {ready
           ? paused

@@ -19,5 +19,5 @@ export type {
   LoadState,
 } from './model';
 export { AvailabilityCard } from './AvailabilityCard';
-export { LatestResultCard } from './LatestResultCard';
+export { LatestResultCard, resultKindLabels } from './LatestResultCard';
 export { UtcTime } from './UtcTime';

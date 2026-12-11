@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { MonitorClient } from '../../entities/monitor';
 import { useMonitorTargetEdit } from './useMonitorTargetEdit';
 
@@ -18,18 +18,32 @@ export function EditMonitorTargetControl({
     client,
   );
   const [draft, setDraft] = useState(targetUrl);
+  const editButtonRef = useRef<HTMLButtonElement>(null);
+  const previousKind = useRef(state.kind);
   useEffect(() => {
     if (state.kind === 'saved') onEdited();
   }, [state, onEdited]);
-  if (state.kind === 'idle') {
+  useEffect(() => {
+    const previous = previousKind.current;
+    previousKind.current = state.kind;
+    if (
+      (state.kind === 'saved' || state.kind === 'idle') &&
+      (previous === 'editing' || previous === 'saving')
+    ) {
+      editButtonRef.current?.focus();
+    }
+  }, [state.kind]);
+  if (state.kind === 'idle' || state.kind === 'saved') {
     return (
       <section className="panel" aria-label="Monitor target edit">
-        <h3>Edit target</h3>
+        <h2>Edit target</h2>
         <p>
           Editing replaces the probe target on the same Monitor identity;
           registration time and recorded evidence stay untouched.
         </p>
+        {state.kind === 'saved' && <p role="status">Target updated.</p>}
         <button
+          ref={editButtonRef}
           data-testid="edit-target"
           onClick={() => {
             setDraft(targetUrl);
@@ -43,7 +57,7 @@ export function EditMonitorTargetControl({
   }
   return (
     <section className="panel" aria-label="Monitor target edit">
-      <h3>Edit target</h3>
+      <h2>Edit target</h2>
       {state.kind === 'editing' && (
         <form
           onSubmit={(event) => {
@@ -59,8 +73,15 @@ export function EditMonitorTargetControl({
             onChange={(event) => setDraft(event.target.value)}
             autoComplete="off"
             spellCheck={false}
+            autoFocus
+            aria-invalid={Boolean(state.error)}
+            aria-describedby={state.error ? 'edit-target-error' : undefined}
           />
-          {state.error && <p role="alert">{state.error.message}</p>}
+          {state.error && (
+            <p id="edit-target-error" role="alert">
+              {state.error.message}
+            </p>
+          )}
           <button data-testid="save-target" type="submit">
             Save target
           </button>
@@ -70,7 +91,6 @@ export function EditMonitorTargetControl({
         </form>
       )}
       {state.kind === 'saving' && <p role="status">Saving target…</p>}
-      {state.kind === 'saved' && <p role="status">Target updated.</p>}
       {state.kind === 'uncertain' && (
         <>
           <p role="alert">{state.error.message}</p>
