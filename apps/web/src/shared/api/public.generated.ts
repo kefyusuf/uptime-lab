@@ -255,9 +255,9 @@ export interface components {
         };
         Problem: {
             /** Format: uri-reference */
-            type?: string;
-            title?: string;
-            status?: number;
+            type: string;
+            title: string;
+            status: number;
             detail?: string;
             /** Format: uri-reference */
             instance?: string;
@@ -384,14 +384,16 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Unsupported collection method; no response body. */
+            /** @description Unsupported collection method. */
             405: {
                 headers: {
                     Allow?: "GET, POST";
                     "Cache-Control"?: "no-store";
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
             /** @description Persistence/mapping failure or first item exceeds inventory response limit. */
             500: {
@@ -421,6 +423,7 @@ export interface operations {
             /** @description Monitor registered. */
             201: {
                 headers: {
+                    "Cache-Control"?: "no-store";
                     /** @description Relative reference for retrieving the created monitor. */
                     Location?: string;
                     [name: string]: unknown;
@@ -432,6 +435,17 @@ export interface operations {
             /** @description Malformed request content. */
             400: {
                 headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request body exceeds the size limit. */
+            413: {
+                headers: {
+                    "Cache-Control"?: "no-store";
                     [name: string]: unknown;
                 };
                 content: {
@@ -441,6 +455,7 @@ export interface operations {
             /** @description Unsupported request media type. */
             415: {
                 headers: {
+                    "Cache-Control"?: "no-store";
                     [name: string]: unknown;
                 };
                 content: {
@@ -450,6 +465,7 @@ export interface operations {
             /** @description Request content is understood but violates the monitor contract. */
             422: {
                 headers: {
+                    "Cache-Control"?: "no-store";
                     [name: string]: unknown;
                 };
                 content: {
@@ -459,6 +475,7 @@ export interface operations {
             /** @description Monitor persistence failed. */
             500: {
                 headers: {
+                    "Cache-Control"?: "no-store";
                     [name: string]: unknown;
                 };
                 content: {
@@ -482,6 +499,7 @@ export interface operations {
             /** @description Monitor found. */
             200: {
                 headers: {
+                    "Cache-Control"?: "no-store";
                     [name: string]: unknown;
                 };
                 content: {
@@ -491,6 +509,7 @@ export interface operations {
             /** @description monitorId is not a valid UUID. */
             400: {
                 headers: {
+                    "Cache-Control"?: "no-store";
                     [name: string]: unknown;
                 };
                 content: {
@@ -500,6 +519,7 @@ export interface operations {
             /** @description Monitor not found. */
             404: {
                 headers: {
+                    "Cache-Control"?: "no-store";
                     [name: string]: unknown;
                 };
                 content: {
@@ -509,6 +529,7 @@ export interface operations {
             /** @description Monitor persistence failed. */
             500: {
                 headers: {
+                    "Cache-Control"?: "no-store";
                     [name: string]: unknown;
                 };
                 content: {
@@ -556,14 +577,16 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Unsupported method; HEAD has no response body. */
+            /** @description Unsupported method. */
             405: {
                 headers: {
                     "Cache-Control"?: "no-store";
                     Allow?: "GET, PATCH, DELETE";
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
             /** @description Deletion persistence failed. */
             500: {
@@ -623,14 +646,26 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Unsupported method; HEAD has no response body. */
+            /** @description Unsupported method. */
             405: {
                 headers: {
                     "Cache-Control"?: "no-store";
                     Allow?: "GET, PATCH, DELETE";
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request body exceeds the size limit. */
+            413: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
             /** @description Unsupported request media type. */
             415: {
@@ -679,6 +714,7 @@ export interface operations {
             /** @description Latest terminal execution result found. */
             200: {
                 headers: {
+                    "Cache-Control"?: "no-store";
                     [name: string]: unknown;
                 };
                 content: {
@@ -688,6 +724,7 @@ export interface operations {
             /** @description Monitor exists but has no terminal execution result yet. */
             204: {
                 headers: {
+                    "Cache-Control"?: "no-store";
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -695,6 +732,7 @@ export interface operations {
             /** @description monitorId is not a valid UUID. */
             400: {
                 headers: {
+                    "Cache-Control"?: "no-store";
                     [name: string]: unknown;
                 };
                 content: {
@@ -704,6 +742,18 @@ export interface operations {
             /** @description Monitor not found. */
             404: {
                 headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported method. */
+            405: {
+                headers: {
+                    Allow?: "GET";
+                    "Cache-Control"?: "no-store";
                     [name: string]: unknown;
                 };
                 content: {
@@ -713,6 +763,7 @@ export interface operations {
             /** @description Latest-result persistence read failed. */
             500: {
                 headers: {
+                    "Cache-Control"?: "no-store";
                     [name: string]: unknown;
                 };
                 content: {
@@ -757,6 +808,18 @@ export interface operations {
             /** @description Request failed. */
             404: {
                 headers: {
+                    /** @description Always bypass cached availability assessments. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported method. */
+            405: {
+                headers: {
+                    Allow?: "GET";
                     /** @description Always bypass cached availability assessments. */
                     "Cache-Control"?: "no-store";
                     [name: string]: unknown;
@@ -819,14 +882,16 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Unsupported method; HEAD has no response body. */
+            /** @description Unsupported method. */
             405: {
                 headers: {
                     "Cache-Control"?: "no-store";
                     Allow?: "GET, PUT";
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
             /** @description The server could not complete the request. */
             500: {
@@ -885,14 +950,16 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Unsupported method; HEAD has no response body. */
+            /** @description Unsupported method. */
             405: {
                 headers: {
                     "Cache-Control"?: "no-store";
                     Allow?: "GET, PUT";
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
             /** @description Scheduling body exceeds 1024 bytes. */
             413: {
@@ -973,14 +1040,16 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Unsupported method; no response body. */
+            /** @description Unsupported method. */
             405: {
                 headers: {
                     Allow?: "GET";
                     "Cache-Control"?: "no-store";
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
             /** @description History persistence read failed. */
             500: {
@@ -1041,14 +1110,16 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Unsupported method; no response body. */
+            /** @description Unsupported method. */
             405: {
                 headers: {
                     Allow?: "GET";
                     "Cache-Control"?: "no-store";
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
             /** @description Incident persistence read failed. */
             500: {

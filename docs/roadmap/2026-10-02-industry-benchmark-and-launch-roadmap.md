@@ -1,5 +1,7 @@
 # Industry Benchmark and Launch Roadmap
 
+> **Status note (2026-12):** This dated roadmap predates the landed R3-1/R3-2 increments and the post-R3-2 audit hardening. It is retained as a historical decision record (see `docs/README.md`); current scope and release posture live in [Current Project Handoff](../devops/current-handoff.md). External beta remains NO-GO under Path A.
+
 **Status:** Research-backed proposal; not an approved implementation plan
 **Researched:** 2026-10-02
 **Repository baseline:** `main@9b577ea3239803f0dac19ea4c687669228e4b339` after inventory #56 and Dependabot fixes #58/#57; verified on 2026-10-08

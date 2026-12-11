@@ -1,5 +1,7 @@
 # Post-R2 Roadmap
 
+> **Status note (2026-12):** This dated roadmap predates the landed R3-1/R3-2 increments and the post-R3-2 audit hardening. It is retained as a historical decision record (see `docs/README.md`); current scope and release posture live in [Current Project Handoff](../devops/current-handoff.md). External beta remains NO-GO under Path A.
+
 **Status:** PROPOSED — discussion aid only; no implementation, release, production migration, or remote-exposure authorization
 **Prepared:** 2026-11-13
 **Verified baseline:** `main@7dc0738` after R2 completion (#87/#88) and dependency bumps #66 (goose), #79 (pgx), #61 (upload-artifact) and #62 (setup-node), all squash-merged with green CI; the bumps do not change runtime behavior
