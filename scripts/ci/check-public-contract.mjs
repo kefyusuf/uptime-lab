@@ -332,7 +332,7 @@ export function validatePublicContract(document, repositoryRoot = '.') {
 
   assertExactKeys(
     register.responses,
-    ['201', '400', '415', '422', '500'],
+    ['201', '400', '413', '415', '422', '500'],
     'POST /monitors responses',
   );
   assertResponseContent(
@@ -346,7 +346,7 @@ export function validatePublicContract(document, repositoryRoot = '.') {
   assert(own(register.responses['201'].headers, 'Location'), 'POST /monitors 201 must define Location header');
   const locationSchema = register.responses['201'].headers.Location?.schema;
   assertStringFormat(locationSchema, 'uri-reference', 'POST /monitors 201 Location schema');
-  assertProblemResponses(document, register, ['400', '415', '422', '500'], 'POST /monitors');
+  assertProblemResponses(document, register, ['400', '413', '415', '422', '500'], 'POST /monitors');
 
   assert(Array.isArray(getMonitor.parameters), 'GET /monitors/{monitorId} parameters must be an array');
   assert(getMonitor.parameters.length === 1, 'GET /monitors/{monitorId} must define exactly one parameter');
@@ -388,7 +388,7 @@ export function validatePublicContract(document, repositoryRoot = '.') {
 
   assertExactKeys(
     getLatestResult.responses,
-    ['200', '204', '400', '404', '500'],
+    ['200', '204', '400', '404', '405', '500'],
     'GET /monitors/{monitorId}/latest-result responses',
   );
   assertResponseContent(
@@ -404,7 +404,7 @@ export function validatePublicContract(document, repositoryRoot = '.') {
   assertProblemResponses(
     document,
     getLatestResult,
-    ['400', '404', '500'],
+    ['400', '404', '405', '500'],
     'GET /monitors/{monitorId}/latest-result',
   );
 
@@ -491,7 +491,9 @@ export function validatePublicContract(document, repositoryRoot = '.') {
   const problemSchema = document.components.schemas.Problem;
   assert(isObject(problemSchema), 'Problem must be an object');
   assert(problemSchema.type === 'object', 'Problem.type must be object');
-  assert(problemSchema.additionalProperties === false, 'Problem.additionalProperties must be false');
+  assert(problemSchema.additionalProperties !== false, 'Problem.additionalProperties must permit RFC 9457 extensions');
+  assert(Array.isArray(problemSchema.required), 'Problem.required must be an array');
+  assertExactSet(problemSchema.required, ['type', 'title', 'status'], 'Problem.required');
   assertExactKeys(
     problemSchema.properties,
     ['type', 'title', 'status', 'detail', 'instance'],
@@ -522,7 +524,7 @@ function validateTargetEdit(document, repositoryRoot) {
   assert(isObject(operation), 'target edit operation must exist');
   assertNoOperationSecurityOrServers(operation, label);
   assert(operation.operationId === 'editMonitorTarget', 'target edit operationId must be editMonitorTarget');
-  assert(operation['x-max-body-bytes'] === 16384, 'target edit body budget must be 16384');
+  assert(operation['x-max-request-body-bytes'] === 16384, 'target edit body budget must be 16384');
   assert(Array.isArray(operation.parameters) && operation.parameters.length === 1, 'target edit requires one parameter');
   const monitorIdParameter = operation.parameters[0];
   assert(monitorIdParameter.name === 'monitorId' && monitorIdParameter.in === 'path' && monitorIdParameter.required === true, 'target edit monitorId must be a required path parameter');
@@ -530,11 +532,10 @@ function validateTargetEdit(document, repositoryRoot) {
   assert(isObject(operation.requestBody) && operation.requestBody.required === true, 'target edit requestBody must be required');
   assertExactKeys(operation.requestBody.content, ['application/json'], 'target edit request content');
   assertSchemaTarget(document, operation.requestBody.content['application/json'].schema, 'MonitorTargetEditRequest', 'target edit request schema');
-  assertExactKeys(operation.responses, ['200', '400', '404', '415', '422', '405', '500'], 'target edit responses');
+  assertExactKeys(operation.responses, ['200', '400', '404', '413', '415', '422', '405', '500'], 'target edit responses');
   assertResponseContent(document, operation.responses['200'], 'application/json', 'Monitor', 'target edit 200');
-  assertProblemResponses(document, operation, ['400', '404', '415', '422', '500'], label);
-  assert(!own(operation.responses['405'], 'content'), 'target edit 405 has no body');
-  assertStringConst(operation.responses['405'].headers?.Allow?.schema, 'GET, PATCH, DELETE', 'target edit Allow');
+  assertProblemResponses(document, operation, ['400', '404', '413', '415', '422', '405', '500'], label);
+    assertStringConst(operation.responses['405'].headers?.Allow?.schema, 'GET, PATCH, DELETE', 'target edit Allow');
   for (const response of Object.values(operation.responses)) {
     assertStringConst(response.headers?.['Cache-Control']?.schema, 'no-store', 'target edit Cache-Control');
   }
@@ -561,7 +562,7 @@ function validateHistory(document, repositoryRoot) {
   const operation = pathItem.get;
   assert(isObject(operation) && operation.operationId === 'getMonitorHistory', 'history operationId must be getMonitorHistory');
   assertNoOperationSecurityOrServers(operation, 'history');
-  assert(operation['x-max-body-bytes'] === 245760, 'history body budget must be 245760');
+  assert(operation['x-max-response-body-bytes'] === 245760, 'history body budget must be 245760');
   assert(Array.isArray(operation.parameters) && operation.parameters.length === 3, 'history requires monitorId/limit/cursor parameters');
   const monitorIdParameter = operation.parameters[0];
   assert(monitorIdParameter.name === 'monitorId' && monitorIdParameter.in === 'path' && monitorIdParameter.required === true, 'history monitorId must be a required path parameter');
@@ -574,9 +575,8 @@ function validateHistory(document, repositoryRoot) {
   assert(isDeepStrictEqual(cursor.schema, { type: 'string', minLength: 88, maxLength: 88, pattern: '^[A-Za-z0-9_-]{88}$' }), 'history cursor schema must be exact');
   assertExactKeys(operation.responses, ['200', '400', '404', '405', '500'], 'history responses');
   assertResponseContent(document, operation.responses['200'], 'application/json', 'MonitorHistoryPage', 'history 200');
-  assertProblemResponses(document, operation, ['400', '404', '500'], 'history');
-  assert(!own(operation.responses['405'], 'content'), 'history 405 has no body');
-  assertStringConst(operation.responses['405'].headers?.Allow?.schema, 'GET', 'history 405 Allow');
+  assertProblemResponses(document, operation, ['400', '404', '405', '500'], 'history');
+    assertStringConst(operation.responses['405'].headers?.Allow?.schema, 'GET', 'history 405 Allow');
   for (const [code, response] of Object.entries(operation.responses)) {
     assertStringConst(response.headers?.['Cache-Control']?.schema, 'no-store', 'history ' + code + ' Cache-Control');
   }
@@ -642,7 +642,7 @@ function validateIncidents(document, repositoryRoot) {
   const operation = pathItem.get;
   assert(isObject(operation) && operation.operationId === 'getMonitorIncidents', 'incidents operationId must be getMonitorIncidents');
   assertNoOperationSecurityOrServers(operation, 'incidents');
-  assert(operation['x-max-body-bytes'] === 245760, 'incidents body budget must be 245760');
+  assert(operation['x-max-response-body-bytes'] === 245760, 'incidents body budget must be 245760');
   assert(Array.isArray(operation.parameters) && operation.parameters.length === 3, 'incidents requires monitorId/limit/cursor parameters');
   const monitorIdParameter = operation.parameters[0];
   assert(monitorIdParameter.name === 'monitorId' && monitorIdParameter.in === 'path' && monitorIdParameter.required === true, 'incidents monitorId must be a required path parameter');
@@ -655,9 +655,8 @@ function validateIncidents(document, repositoryRoot) {
   assert(isDeepStrictEqual(cursor.schema, { type: 'string', minLength: 88, maxLength: 88, pattern: '^[A-Za-z0-9_-]{88}$' }), 'incidents cursor schema must be exact');
   assertExactKeys(operation.responses, ['200', '400', '404', '405', '500'], 'incidents responses');
   assertResponseContent(document, operation.responses['200'], 'application/json', 'MonitorIncidentPage', 'incidents 200');
-  assertProblemResponses(document, operation, ['400', '404', '500'], 'incidents');
-  assert(!own(operation.responses['405'], 'content'), 'incidents 405 has no body');
-  assertStringConst(operation.responses['405'].headers?.Allow?.schema, 'GET', 'incidents 405 Allow');
+  assertProblemResponses(document, operation, ['400', '404', '405', '500'], 'incidents');
+    assertStringConst(operation.responses['405'].headers?.Allow?.schema, 'GET', 'incidents 405 Allow');
   for (const [code, response] of Object.entries(operation.responses)) {
     assertStringConst(response.headers?.['Cache-Control']?.schema, 'no-store', 'incidents ' + code + ' Cache-Control');
   }
@@ -737,7 +736,7 @@ function validateDeletion(document, repositoryRoot) {
   assert(!own(operation, 'requestBody'), 'deletion must not accept a request body');
   assertExactKeys(operation.responses, ['204', '400', '404', '405', '500'], 'deletion responses');
   assert(!own(operation.responses['204'], 'content'), 'deletion 204 content must be absent');
-  assertProblemResponses(document, operation, ['400', '404', '500'], label);
+  assertProblemResponses(document, operation, ['400', '404', '405', '500'], label);
   assertStringConst(operation.responses['405'].headers?.Allow?.schema, 'GET, PATCH, DELETE', 'deletion Allow');
   for (const response of Object.values(operation.responses)) {
     assertStringConst(response.headers?.['Cache-Control']?.schema, 'no-store', 'deletion Cache-Control');
@@ -765,14 +764,14 @@ function validateScheduling(document, repositoryRoot) {
     const parameter = operation.parameters[0];
     assert(parameter.name === 'monitorId' && parameter.in === 'path' && parameter.required === true, 'scheduling MonitorID');
     assertStringFormat(parameter.schema, 'uuid', 'scheduling MonitorID');
-    const errors = method === 'get' ? ['400', '404', '500'] : ['400', '404', '413', '415', '500'];
-    assertExactKeys(operation.responses, ['200', '405', ...errors], 'scheduling responses');
+    const errors = method === 'get' ? ['400', '404', '405', '500'] : ['400', '404', '405', '413', '415', '500'];
+    assertExactKeys(operation.responses, ['200', ...errors], 'scheduling responses');
     assertResponseContent(document, operation.responses['200'], 'application/json', 'MonitorScheduling', 'scheduling 200');
     assertProblemResponses(document, operation, errors, label);
     assertStringConst(operation.responses['405'].headers?.Allow?.schema, 'GET, PUT', 'scheduling Allow');
     for (const response of Object.values(operation.responses)) assertStringConst(response.headers?.['Cache-Control']?.schema, 'no-store', 'scheduling Cache-Control');
     if (method === 'put') {
-      assert(operation['x-max-body-bytes'] === 1024, 'scheduling body limit');
+      assert(operation['x-max-request-body-bytes'] === 1024, 'scheduling body limit');
       assert(operation.requestBody?.required === true, 'scheduling body required');
       assertExactKeys(operation.requestBody.content, ['application/json'], 'scheduling media');
       assertSchemaTarget(document, operation.requestBody.content['application/json'].schema, 'MonitorScheduling', 'scheduling request');
@@ -789,7 +788,7 @@ function validateInventory(document, repositoryRoot) {
   const operation = document.paths['/monitors'].get;
   assert(isObject(operation) && operation.operationId === 'listMonitors', 'inventory operationId must be listMonitors');
   assertNoOperationSecurityOrServers(operation, 'inventory');
-  assert(operation['x-max-body-bytes'] === 245760, 'inventory body budget must be 245760');
+  assert(operation['x-max-response-body-bytes'] === 245760, 'inventory body budget must be 245760');
   assert(operation['x-max-query-bytes'] === 128, 'inventory query budget must be 128');
   assert(Array.isArray(operation.parameters) && operation.parameters.length === 2, 'inventory requires limit/cursor parameters');
   const [limit, cursor] = operation.parameters;
@@ -800,9 +799,8 @@ function validateInventory(document, repositoryRoot) {
   assert(isDeepStrictEqual(cursor.schema, { type: 'string', minLength: 88, maxLength: 88, pattern: '^[A-Za-z0-9_-]{88}$' }), 'inventory cursor schema must be exact');
   assertExactKeys(operation.responses, ['200', '400', '405', '500'], 'inventory responses');
   assertResponseContent(document, operation.responses['200'], 'application/json', 'MonitorInventoryPage', 'inventory 200');
-  assertProblemResponses(document, operation, ['400', '500'], 'inventory');
-  assert(!own(operation.responses['405'], 'content'), 'inventory 405 has no body');
-  assertStringConst(operation.responses['405'].headers?.Allow?.schema, 'GET, POST', 'inventory 405 Allow');
+  assertProblemResponses(document, operation, ['400', '405', '500'], 'inventory');
+    assertStringConst(operation.responses['405'].headers?.Allow?.schema, 'GET, POST', 'inventory 405 Allow');
   for (const [code, response] of Object.entries(operation.responses)) {
     assertStringConst(response.headers?.['Cache-Control']?.schema, 'no-store', 'inventory ' + code + ' Cache-Control');
   }
@@ -865,9 +863,9 @@ function validateAvailability(document, repositoryRoot) {
   const parameter = operation.parameters[0];
   assert(parameter.name === 'monitorId' && parameter.in === 'path' && parameter.required === true, 'availability monitorId must be a required path parameter');
   assertStringFormat(parameter.schema, 'uuid', 'availability monitorId');
-  assertExactKeys(operation.responses, ['200', '400', '404', '500'], 'availability responses');
+  assertExactKeys(operation.responses, ['200', '400', '404', '405', '500'], 'availability responses');
   assertResponseContent(document, operation.responses['200'], 'application/json', 'MonitorAvailability', 'availability 200');
-  assertProblemResponses(document, operation, ['400', '404', '500'], 'availability');
+  assertProblemResponses(document, operation, ['400', '404', '405', '500'], 'availability');
   for (const [code, response] of Object.entries(operation.responses)) {
     assert(isObject(response.headers?.['Cache-Control']), `availability ${code} must define Cache-Control`);
     assertStringConst(response.headers['Cache-Control'].schema, 'no-store', `availability ${code} Cache-Control`);

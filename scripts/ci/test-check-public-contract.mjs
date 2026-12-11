@@ -141,6 +141,7 @@ function validDocument({ withIncidents = true } = {}) {
               },
             },
             '400': problemResponse(),
+            '413': problemResponse(),
             '415': problemResponse(),
             '422': problemResponse(),
             '500': problemResponse(),
@@ -194,6 +195,7 @@ function validDocument({ withIncidents = true } = {}) {
               },
             },
             '204': { description: 'No terminal result.' },
+            '405': problemResponse(),
             '400': problemResponse(),
             '404': problemResponse(),
             '500': problemResponse(),
@@ -278,7 +280,7 @@ function validDocument({ withIncidents = true } = {}) {
         },
         Problem: {
           type: 'object',
-          additionalProperties: false,
+          required: ['type', 'title', 'status'],
           properties: {
             type: { type: 'string', format: 'uri-reference' },
             title: { type: 'string' },
@@ -357,7 +359,7 @@ function incidentsOperation() {
     '404': problemResponse(),
     '500': problemResponse(),
     '405': {
-      description: 'Method.',
+      ...problemResponse(),
       headers: { Allow: { schema: { type: 'string', const: 'GET' } } },
     },
   };
@@ -369,7 +371,7 @@ function incidentsOperation() {
   }
   return {
     operationId: 'getMonitorIncidents',
-    'x-max-body-bytes': 245760,
+    'x-max-response-body-bytes': 245760,
     parameters: [
       {
         name: 'monitorId',
@@ -503,7 +505,7 @@ function historyOperation() {
     '404': problemResponse(),
     '500': problemResponse(),
     '405': {
-      description: 'Method.',
+      ...problemResponse(),
       headers: { Allow: { schema: { type: 'string', const: 'GET' } } },
     },
   };
@@ -515,7 +517,7 @@ function historyOperation() {
   }
   return {
     operationId: 'getMonitorHistory',
-    'x-max-body-bytes': 245760,
+    'x-max-response-body-bytes': 245760,
     parameters: [
       {
         name: 'monitorId',
@@ -555,11 +557,12 @@ function targetEditOperation() {
     },
     '400': problemResponse(),
     '404': problemResponse(),
+    '413': problemResponse(),
     '415': problemResponse(),
     '422': problemResponse(),
     '500': problemResponse(),
     '405': {
-      description: 'Method.',
+      ...problemResponse(),
       headers: { Allow: { schema: { type: 'string', const: 'GET, PATCH, DELETE' } } },
     },
   };
@@ -571,7 +574,7 @@ function targetEditOperation() {
   }
   return {
     operationId: 'editMonitorTarget',
-    'x-max-body-bytes': 16384,
+    'x-max-request-body-bytes': 16384,
     requestBody: {
       required: true,
       content: {
@@ -597,7 +600,7 @@ function deletionOperation() {
     '204': { description: 'Deleted.' },
     '400': problemResponse(),
     '404': problemResponse(),
-    '405': { description: 'Method.', headers: { Allow: { schema: { type: 'string', const: 'GET, PATCH, DELETE' } } } },
+    '405': { ...problemResponse(), headers: { Allow: { schema: { type: 'string', const: 'GET, PATCH, DELETE' } } } },
     '500': problemResponse(),
   };
   for (const response of Object.values(responses)) {
@@ -613,10 +616,10 @@ function deletionOperation() {
 function schedulingPath() {
   const schema = { $ref: '#/components/schemas/MonitorScheduling' };
   const operation = (method) => {
-    const responses = { '200': { description: 'Scheduling.', content: { 'application/json': { schema } } }, '400': problemResponse(), '404': problemResponse(), '500': problemResponse(), '405': { description: 'Method.', headers: { Allow: { schema: { type: 'string', const: 'GET, PUT' } } } } };
+    const responses = { '200': { description: 'Scheduling.', content: { 'application/json': { schema } } }, '400': problemResponse(), '404': problemResponse(), '500': problemResponse(), '405': { ...problemResponse(), headers: { Allow: { schema: { type: 'string', const: 'GET, PUT' } } } } };
     if (method === 'put') Object.assign(responses, { '413': problemResponse(), '415': problemResponse() });
     for (const response of Object.values(responses)) response.headers = { ...response.headers, 'Cache-Control': { schema: { type: 'string', const: 'no-store' } } };
-    return { operationId: method === 'get' ? 'getMonitorScheduling' : 'setMonitorScheduling', parameters: [{ name: 'monitorId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], responses, ...(method === 'put' ? { 'x-max-body-bytes': 1024, requestBody: { required: true, content: { 'application/json': { schema } } } } : {}) };
+    return { operationId: method === 'get' ? 'getMonitorScheduling' : 'setMonitorScheduling', parameters: [{ name: 'monitorId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], responses, ...(method === 'put' ? { 'x-max-request-body-bytes': 1024, requestBody: { required: true, content: { 'application/json': { schema } } } } : {}) };
   };
   return { get: operation('get'), put: operation('put') };
 }
@@ -625,13 +628,13 @@ function inventoryOperation() {
   const responses = {
     '200': { description: 'Page.', content: { 'application/json': { schema: { $ref: '#/components/schemas/MonitorInventoryPage' } } } },
     '400': problemResponse(), '500': problemResponse(),
-    '405': { description: 'Method.', headers: { Allow: { schema: { type: 'string', const: 'GET, POST' } } } },
+    '405': { ...problemResponse(), headers: { Allow: { schema: { type: 'string', const: 'GET, POST' } } } },
   };
   for (const response of Object.values(responses)) {
     response.headers = { ...response.headers, 'Cache-Control': { schema: { type: 'string', const: 'no-store' } } };
   }
   return {
-    operationId: 'listMonitors', 'x-max-body-bytes': 245760, 'x-max-query-bytes': 128,
+    operationId: 'listMonitors', 'x-max-response-body-bytes': 245760, 'x-max-query-bytes': 128,
     parameters: [
       { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 50, default: 20 } },
       { name: 'cursor', in: 'query', required: false, schema: { type: 'string', minLength: 88, maxLength: 88, pattern: '^[A-Za-z0-9_-]{88}$' } },
@@ -662,7 +665,7 @@ function inventoryFixtures() {
 
 function availabilityPath() {
   const responses = { '200': { description: 'Assessment.', content: { 'application/json': { schema: { $ref: '#/components/schemas/MonitorAvailability' } } } } };
-  for (const code of ['400', '404', '500']) responses[code] = problemResponse();
+  for (const code of ['400', '404', '405', '500']) responses[code] = problemResponse();
   for (const response of Object.values(responses)) response.headers = { 'Cache-Control': { schema: { type: 'string', const: 'no-store' } } };
   return { get: { operationId: 'getMonitorAvailability', parameters: [{ name: 'monitorId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], responses } };
 }
@@ -765,7 +768,7 @@ function expectFixtureReject(name, filename, mutate, expected) {
 expectPass('canonical fixture passes');
 expectReject('schedulingResourceIsClosed', d => { d.components.schemas.MonitorScheduling.additionalProperties = true; }, 'MonitorScheduling');
 expectReject('scheduling state enum excludes alternatives', d => { d.components.schemas.MonitorScheduling.properties.state.enum.push('disabled'); }, 'MonitorScheduling.state');
-expectReject('schedulingMethodsAndBodyLimitAreExact', d => { d.paths['/monitors/{monitorId}/scheduling'].put['x-max-body-bytes'] = 1025; }, 'scheduling body limit');
+expectReject('schedulingMethodsAndBodyLimitAreExact', d => { d.paths['/monitors/{monitorId}/scheduling'].put['x-max-request-body-bytes'] = 1025; }, 'scheduling body limit');
 expectReject('scheduling has no toggle method', d => { d.paths['/monitors/{monitorId}/scheduling'].post = d.paths['/monitors/{monitorId}/scheduling'].put; }, 'scheduling operations');
 expectReject('scheduling response cannot cache', d => { delete d.paths['/monitors/{monitorId}/scheduling'].put.responses['500'].headers; }, 'scheduling Cache-Control');
 expectReject('schedulingPreservesExistingOperations', d => { delete d.paths['/monitors'].post; }, '/monitors operations');
@@ -786,7 +789,7 @@ expectReject('editOperationIsClosed', d => { d.components.schemas.MonitorTargetE
 expectReject('edit request requires targetUrl', d => { d.components.schemas.MonitorTargetEditRequest.required = []; }, 'MonitorTargetEditRequest.required');
 expectReject('editResponsesAreExact', d => { d.paths['/monitors/{monitorId}'].patch.responses['201'] = problemResponse(); }, 'target edit responses');
 expectReject('edit Allow is exact', d => { d.paths['/monitors/{monitorId}'].patch.responses['405'].headers.Allow.schema.const = 'PATCH'; }, 'target edit Allow');
-expectReject('edit budget is exact', d => { d.paths['/monitors/{monitorId}'].patch['x-max-body-bytes'] = 65536; }, 'target edit body budget');
+expectReject('edit budget is exact', d => { d.paths['/monitors/{monitorId}'].patch['x-max-request-body-bytes'] = 65536; }, 'target edit body budget');
 expectReject('edit no-store is required', d => { delete d.paths['/monitors/{monitorId}'].patch.responses['500'].headers; }, 'target edit Cache-Control');
 expectReject('editPreservesExistingOperations', d => { delete d.paths['/monitors/{monitorId}'].patch; }, '/monitors/{monitorId} operations');
 expectReject('edit operationId is exact', d => { d.paths['/monitors/{monitorId}'].patch.operationId = 'editTarget'; }, 'target edit operationId must be editMonitorTarget');
@@ -798,7 +801,7 @@ expectReject('historyResponsesAreExact', d => { d.paths['/monitors/{monitorId}/h
 expectReject('historyQueryBoundsAreExact', d => { d.paths['/monitors/{monitorId}/history'].get.parameters[1].schema.maximum = 51; }, 'history limit');
 expectReject('history default limit is exact', d => { d.paths['/monitors/{monitorId}/history'].get.parameters[1].schema.default = 50; }, 'history limit');
 expectReject('history cursor schema is exact', d => { d.paths['/monitors/{monitorId}/history'].get.parameters[2].schema.maxLength = 89; }, 'history cursor');
-expectReject('history body budget is exact', d => { d.paths['/monitors/{monitorId}/history'].get['x-max-body-bytes'] = 262144; }, 'history body budget');
+expectReject('history body budget is exact', d => { d.paths['/monitors/{monitorId}/history'].get['x-max-response-body-bytes'] = 262144; }, 'history body budget');
 expectReject('history method set is exact', d => { d.paths['/monitors/{monitorId}/history'].head = d.paths['/monitors/{monitorId}/history'].get; }, '/monitors/{monitorId}/history operations');
 expectReject('historyPreservesExistingOperations', d => { delete d.paths['/monitors/{monitorId}/history'].get; }, '/monitors/{monitorId}/history operations');
 expectReject('history no-store is required', d => { delete d.paths['/monitors/{monitorId}/history'].get.responses['500'].headers; }, 'history 500 Cache-Control');
@@ -817,7 +820,7 @@ expectReject('inventory nextCursor is required', d => { d.components.schemas.Mon
 expectReject('inventoryQueryBoundsAreExact', d => { d.paths['/monitors'].get.parameters[0].schema.maximum = 51; }, 'inventory limit');
 expectReject('inventory default limit is exact', d => { d.paths['/monitors'].get.parameters[0].schema.default = 50; }, 'inventory limit');
 expectReject('inventory cursor length is exact', d => { d.paths['/monitors'].get.parameters[1].schema.maxLength = 89; }, 'inventory cursor');
-expectReject('inventory body budget is exact', d => { d.paths['/monitors'].get['x-max-body-bytes'] = 262144; }, 'inventory body budget');
+expectReject('inventory body budget is exact', d => { d.paths['/monitors'].get['x-max-response-body-bytes'] = 262144; }, 'inventory body budget');
 expectReject('inventory query budget is exact', d => { d.paths['/monitors'].get['x-max-query-bytes'] = 129; }, 'inventory query budget');
 expectReject('inventory method set is exact', d => { d.paths['/monitors'].head = d.paths['/monitors'].get; }, '/monitors operations');
 expectReject('inventoryPreservesExistingOperations', d => { delete d.paths['/monitors'].post; }, '/monitors operations');
@@ -838,7 +841,7 @@ expectReject('incidents responses are exact', d => { d.paths['/monitors/{monitor
 expectReject('incidents query bounds are exact', d => { d.paths['/monitors/{monitorId}/incidents'].get.parameters[1].schema.maximum = 51; }, 'incidents limit');
 expectReject('incidents default limit is exact', d => { d.paths['/monitors/{monitorId}/incidents'].get.parameters[1].schema.default = 50; }, 'incidents limit');
 expectReject('incidents cursor schema is exact', d => { d.paths['/monitors/{monitorId}/incidents'].get.parameters[2].schema.maxLength = 89; }, 'incidents cursor');
-expectReject('incidents body budget is exact', d => { d.paths['/monitors/{monitorId}/incidents'].get['x-max-body-bytes'] = 262144; }, 'incidents body budget');
+expectReject('incidents body budget is exact', d => { d.paths['/monitors/{monitorId}/incidents'].get['x-max-response-body-bytes'] = 262144; }, 'incidents body budget');
 expectReject('incidents method set is exact', d => { d.paths['/monitors/{monitorId}/incidents'].head = d.paths['/monitors/{monitorId}/incidents'].get; }, '/monitors/{monitorId}/incidents operations');
 expectReject('incidentsPreservesExistingOperations', d => { delete d.paths['/monitors/{monitorId}/incidents'].get; }, '/monitors/{monitorId}/incidents operations');
 expectReject('incidents no-store is required', d => { delete d.paths['/monitors/{monitorId}/incidents'].get.responses['500'].headers; }, 'incidents 500 Cache-Control');
@@ -869,7 +872,7 @@ expectFixtureReject('incidents invalid evidence UUID fails', 'incidents-open.jso
 expectFixtureReject('incidents invalid fixture status fails', 'incidents-invalid.json', f => { f.status = 500; }, 'incidents invalid fixture status must be 400');
 expectFixtureReject('incidents invalid fixture is closed', 'incidents-invalid.json', f => { f.extra = 1; }, 'incidents invalid fixture');
 expectReject('incidents addition preserves availability guards', d => { d.components.schemas.UnavailableMonitorAvailability.properties.reason.enum.push('incident_open'); }, 'UnavailableMonitorAvailability.reason');
-expectReject('incidents addition preserves history guards', d => { d.paths['/monitors/{monitorId}/history'].get['x-max-body-bytes'] = 262144; }, 'history body budget');
+expectReject('incidents addition preserves history guards', d => { d.paths['/monitors/{monitorId}/history'].get['x-max-response-body-bytes'] = 262144; }, 'history body budget');
 (function availabilityAndExistingOperationsUnchanged() {
   const snapshot = (document) => {
     const paths = {};

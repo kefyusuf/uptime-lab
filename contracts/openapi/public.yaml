@@ -21,7 +21,7 @@ paths:
         noncanonical decimal limits, empty queries/values, duplicate or unknown
         keys, percent escapes, plus signs, semicolons, whitespace and query bodies.
         Raw queries are at most 128 ASCII bytes. HEAD is unsupported.
-      x-max-body-bytes: 245760
+      x-max-response-body-bytes: 245760
       x-max-query-bytes: 128
       parameters:
         - name: limit
@@ -73,12 +73,16 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '405':
-          description: Unsupported collection method; no response body.
+          description: Unsupported collection method.
           headers:
             Allow:
               schema: { type: string, const: 'GET, POST' }
             Cache-Control:
               schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
     post:
       operationId: registerMonitor
       summary: Register a monitor
@@ -96,6 +100,8 @@ paths:
         '201':
           description: Monitor registered.
           headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
             Location:
               description: Relative reference for retrieving the created monitor.
               schema:
@@ -107,24 +113,45 @@ paths:
                 $ref: '#/components/schemas/Monitor'
         '400':
           description: Malformed request content.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '413':
+          description: Request body exceeds the size limit.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
         '415':
           description: Unsupported request media type.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
         '422':
           description: Request content is understood but violates the monitor contract.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
         '500':
           description: Monitor persistence failed.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
           content:
             application/problem+json:
               schema:
@@ -149,24 +176,36 @@ paths:
       responses:
         '200':
           description: Monitor found.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Monitor'
         '400':
           description: monitorId is not a valid UUID.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
         '404':
           description: Monitor not found.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
         '500':
           description: Monitor persistence failed.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
           content:
             application/problem+json:
               schema:
@@ -213,12 +252,16 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '405':
-          description: Unsupported method; HEAD has no response body.
+          description: Unsupported method.
           headers:
             Cache-Control:
               schema: { type: string, const: no-store }
             Allow:
               schema: { type: string, const: 'GET, PATCH, DELETE' }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '500':
           description: Deletion persistence failed.
           headers:
@@ -241,7 +284,7 @@ paths:
         Reject encoded path segments and slash/dot/backslash aliases without
         redirecting. HEAD and OPTIONS are unsupported. All matched responses
         use no-store.
-      x-max-body-bytes: 16384
+      x-max-request-body-bytes: 16384
       parameters:
         - name: monitorId
           in: path
@@ -284,6 +327,15 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+        '413':
+          description: Request body exceeds the size limit.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '415':
           description: Unsupported request media type.
           headers:
@@ -312,12 +364,16 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '405':
-          description: Unsupported method; HEAD has no response body.
+          description: Unsupported method.
           headers:
             Cache-Control:
               schema: { type: string, const: no-store }
             Allow:
               schema: { type: string, const: 'GET, PATCH, DELETE' }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /monitors/{monitorId}/latest-result:
     get:
       operationId: getLatestCheckResult
@@ -337,26 +393,52 @@ paths:
       responses:
         '200':
           description: Latest terminal execution result found.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/LatestCheckResult'
         '204':
           description: Monitor exists but has no terminal execution result yet.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
         '400':
           description: monitorId is not a valid UUID.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
         '404':
           description: Monitor not found.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
         '500':
           description: Latest-result persistence read failed.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '405':
+          description: Unsupported method.
+          headers:
+            Allow:
+              schema: { type: string, const: 'GET' }
+            Cache-Control:
+              schema: { type: string, const: no-store }
           content:
             application/problem+json:
               schema:
@@ -421,6 +503,22 @@ paths:
                 "type": "string"
                 "const": "no-store"
               "description": "Always bypass cached availability assessments."
+        "405":
+          "description": "Unsupported method."
+          "headers":
+            "Allow":
+              "schema":
+                "type": "string"
+                "const": "GET"
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+              "description": "Always bypass cached availability assessments."
+          "content":
+            "application/problem+json":
+              "schema":
+                "$ref": "#/components/schemas/Problem"
       "summary": "Get current monitor availability"
       "description": "Read-only assessment derived from a bounded newest-first sequence of retained terminal results. Three consecutive failures confirm unavailable; two consecutive successes recover to available; a first success without a preceding confirmed outage is available immediately. Fewer than three consecutive failures are unknown/awaiting_confirmation; successes below the recovery threshold after a confirmed outage are unavailable/recovering. Future or older-than-120-second latest evidence is unknown; exactly 120 seconds is fresh. HTTP 200-299 is a success; other valid HTTP statuses and probe failures are failures. Policy and execution failures are unknown and reset the streak. No terminal result returns unknown/no_result without evidence. All matched responses use no-store."
   /monitors/{monitorId}/scheduling:
@@ -453,18 +551,27 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
         '404':
-          <<: *schedulingInvalid
           description: Monitor not found.
+          headers: *schedulingNoStore
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         '500':
-          <<: *schedulingInvalid
           description: The server could not complete the request.
+          headers: *schedulingNoStore
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         '405': &schedulingMethod
-          description: Unsupported method; HEAD has no response body.
+          description: Unsupported method.
           headers:
             Cache-Control:
               schema: { type: string, const: no-store }
             Allow:
               schema: { type: string, const: 'GET, PUT' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
     put:
       operationId: setMonitorScheduling
       summary: Set monitor scheduling state
@@ -477,7 +584,7 @@ paths:
         content encoding. Reject duplicate or unknown decoded keys, case alternatives,
         null/non-object input, missing state and trailing JSON. No query or encoded
         path aliases; HEAD and OPTIONS are unsupported. State is not availability.
-      x-max-body-bytes: 1024
+      x-max-request-body-bytes: 1024
       parameters: *schedulingParameters
       requestBody:
         required: true
@@ -488,17 +595,29 @@ paths:
         '200': *schedulingSuccess
         '400': *schedulingInvalid
         '404':
-          <<: *schedulingInvalid
           description: Monitor not found.
+          headers: *schedulingNoStore
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         '413':
-          <<: *schedulingInvalid
           description: Scheduling body exceeds 1024 bytes.
+          headers: *schedulingNoStore
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         '415':
-          <<: *schedulingInvalid
           description: Unsupported scheduling media type or encoding.
+          headers: *schedulingNoStore
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         '500':
-          <<: *schedulingInvalid
           description: The server could not complete the request.
+          headers: *schedulingNoStore
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         '405': *schedulingMethod
   /monitors/{monitorId}/history:
     get:
@@ -517,7 +636,7 @@ paths:
         newest 50 terminal rows per Monitor, so older terminal rows disappear
         over time and cursors anchored on removed rows continue with strictly
         older rows or an empty page.
-      x-max-body-bytes: 245760
+      x-max-response-body-bytes: 245760
       parameters:
         - name: monitorId
           in: path
@@ -585,12 +704,16 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '405':
-          description: Unsupported method; no response body.
+          description: Unsupported method.
           headers:
             Allow:
               schema: { type: string, const: 'GET' }
             Cache-Control:
               schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /monitors/{monitorId}/incidents:
     get:
       operationId: getMonitorIncidents
@@ -610,7 +733,7 @@ paths:
         independently of the terminal check-run window, so cursors anchored on
         removed evidence rows continue with strictly older incidents or an
         empty page.
-      x-max-body-bytes: 245760
+      x-max-response-body-bytes: 245760
       parameters:
         - name: monitorId
           in: path
@@ -678,12 +801,16 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '405':
-          description: Unsupported method; no response body.
+          description: Unsupported method.
           headers:
             Allow:
               schema: { type: string, const: 'GET' }
             Cache-Control:
               schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
 components:
   schemas:
     MonitorTargetEditRequest:
@@ -889,7 +1016,10 @@ components:
           description: Persisted terminal completion instant.
     Problem:
       type: object
-      additionalProperties: false
+      required:
+        - type
+        - title
+        - status
       properties:
         type:
           type: string

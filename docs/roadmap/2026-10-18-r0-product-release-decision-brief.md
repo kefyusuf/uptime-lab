@@ -1,5 +1,7 @@
 # R0 Product and Release Decision Brief
 
+> **Status note (2026-12):** This dated roadmap predates the landed R3-1/R3-2 increments and the post-R3-2 audit hardening. It is retained as a historical decision record (see `docs/README.md`); current scope and release posture live in [Current Project Handoff](../devops/current-handoff.md). External beta remains NO-GO under Path A.
+
 **Status:** DECIDED for the Path-A local-evaluation scope (recorded 2026-11-13) — external monitoring beta remains NO-GO; Path-B items deferred; no release, deployment, or remote-exposure authorization
 **Prepared:** 2026-10-18
 **Verified code baseline:** `main@2e4db4f8a8cbb5b794f68dc52a4e8550b429210b`, [post-merge CI #38974461560](https://github.com/kefyusuf/uptime-lab/actions/runs/38974461560) successful (preparation baseline; the 2026-11-13 decision record was approved against `main@5658a71`)
