@@ -23,3 +23,39 @@ updates:
       time: "04:00"
       timezone: Etc/UTC
     open-pull-requests-limit: 5
+
+  - package-ecosystem: npm
+    directory: /apps/web
+    commit-message:
+      prefix: build
+      include: scope
+    schedule:
+      interval: weekly
+      day: monday
+      time: "04:00"
+      timezone: Etc/UTC
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: cargo
+    directory: /apps/checker
+    commit-message:
+      prefix: build
+      include: scope
+    schedule:
+      interval: weekly
+      day: monday
+      time: "04:00"
+      timezone: Etc/UTC
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: docker
+    directory: /
+    commit-message:
+      prefix: build
+      include: scope
+    schedule:
+      interval: weekly
+      day: monday
+      time: "04:00"
+      timezone: Etc/UTC
+    open-pull-requests-limit: 5

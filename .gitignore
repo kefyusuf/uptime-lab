@@ -31,8 +31,6 @@ apps/web/dist/
 apps/web/dist-server/
 apps/web/test-results/
 apps/web/playwright-report/
-apps/web/test-results/
-apps/web/playwright-report/
 
 # Local Mimosa hook state
 .mimosa/

@@ -105,13 +105,15 @@ mutate_service_line() {
 
 make_fixture() {
   rm -rf "$TMP/repo"
-  mkdir -p "$TMP/repo/deploy/docker/placeholder" "$TMP/repo/apps/api" "$TMP/repo/apps/checker" "$TMP/repo/apps/web" "$TMP/repo/contracts/openapi"
+  mkdir -p "$TMP/repo/apps/api" "$TMP/repo/apps/checker" "$TMP/repo/apps/web" "$TMP/repo/contracts/openapi"
   cp "$SCRIPT_DIR/../../apps/web/Dockerfile" "$TMP/repo/apps/web/Dockerfile"
   printf '{}\n' > "$TMP/repo/apps/web/package-lock.json"
   printf 'module github.com/kefyusuf/uptime-lab/apps/api\n\ngo 1.27.5\n' > "$TMP/repo/apps/api/go.mod"
   : > "$TMP/repo/apps/api/go.sum"
   printf '[workspace]\n' > "$TMP/repo/apps/checker/Cargo.toml"
   : > "$TMP/repo/apps/checker/Cargo.lock"
+  printf '**\n' > "$TMP/repo/apps/api/Dockerfile.dockerignore"
+  printf '**\n' > "$TMP/repo/apps/checker/Dockerfile.dockerignore"
   printf 'openapi: 3.1.2\n' > "$TMP/repo/contracts/openapi/public.yaml"
 
   cat > "$TMP/repo/compose.yaml" <<'YAML'
@@ -124,6 +126,12 @@ services:
       UPTIME_LAB_WEB_PORT: ${UPTIME_LAB_WEB_PORT:-4173}
     init: true
     read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 256
     tmpfs:
       - /run/uptime-lab:uid=10001,gid=10001,mode=0700
     healthcheck:
@@ -134,7 +142,7 @@ services:
       start_period: 2s
 
   db:
-    image: postgres:18.6-alpine3.24
+    image: postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-uptime_lab}
       POSTGRES_USER: ${POSTGRES_USER:-uptime_lab}
@@ -165,6 +173,12 @@ services:
       PGSSLMODE: disable
     init: true
     read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 256
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/readyz"]
       interval: 2s
@@ -184,6 +198,12 @@ services:
       UPTIME_LAB_INTERNAL_AUTH_TOKEN: ${UPTIME_LAB_INTERNAL_AUTH_TOKEN:-uptime_lab_internal_local}
     init: true
     read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 256
     tmpfs:
       - /run/uptime-lab:uid=10001,gid=10001,mode=0700
     healthcheck:
@@ -206,23 +226,8 @@ POSTGRES_USER=uptime_lab
 POSTGRES_PASSWORD=uptime_lab_local
 ENV
 
-  cat > "$TMP/repo/deploy/docker/placeholder/Dockerfile" <<'DOCKER'
-FROM alpine:3.24.2
-RUN addgroup -S -g 10001 uptime && adduser -S -D -H -u 10001 -G uptime uptime
-COPY --chown=10001:10001 entrypoint.sh /usr/local/bin/placeholder-entrypoint
-USER 10001:10001
-ENTRYPOINT ["/usr/local/bin/placeholder-entrypoint"]
-DOCKER
-
-  cat > "$TMP/repo/deploy/docker/placeholder/entrypoint.sh" <<'SH'
-#!/bin/sh
-set -eu
-: > /run/uptime-lab/ready
-exec tail -f /dev/null
-SH
-
   cat > "$TMP/repo/apps/api/Dockerfile" <<'DOCKER'
-FROM golang:1.27.5-alpine3.24 AS builder
+FROM golang:1.27.5-alpine3.24@sha256:b06f2e2c1335c73a9a528db388690cf5190e2d93d1352bfe962ddd2cfc21b968 AS builder
 WORKDIR /src/apps/api
 COPY apps/api/go.mod apps/api/go.sum ./
 RUN go mod download
@@ -230,7 +235,7 @@ COPY apps/api/ ./
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -buildvcs=false -o /out/uptime-lab-api ./cmd/api \
     && CGO_ENABLED=0 GOOS=linux go build -trimpath -buildvcs=false -o /out/uptime-lab-migrate ./cmd/migrate
 
-FROM alpine:3.24.2
+FROM alpine:3.24.2@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
 RUN apk add --no-cache ca-certificates \
     && addgroup -S -g 10001 uptime \
     && adduser -S -D -H -u 10001 -G uptime uptime
@@ -238,22 +243,30 @@ COPY --from=builder /out/uptime-lab-api /usr/local/bin/uptime-lab-api
 COPY --from=builder /out/uptime-lab-migrate /usr/local/bin/uptime-lab-migrate
 RUN chmod 0555 /usr/local/bin/uptime-lab-api /usr/local/bin/uptime-lab-migrate
 USER 10001:10001
+HEALTHCHECK --interval=10s --timeout=3s --retries=3 --start-period=5s \
+    CMD wget -q -O /dev/null http://127.0.0.1:8080/readyz || exit 1
 ENTRYPOINT ["/usr/local/bin/uptime-lab-api"]
 DOCKER
 
   cat > "$TMP/repo/apps/checker/Dockerfile" <<'DOCKER'
-FROM rust:1.98.1-alpine3.24 AS builder
+FROM rust:1.98.1-alpine3.24@sha256:7cc1c22d77d9432f7fe012a70e6d3e555af54c2a6832700ed7d553f1769ae89f AS builder
 WORKDIR /src/apps/checker
+COPY apps/checker/Cargo.toml apps/checker/Cargo.lock ./
 COPY apps/checker/ ./
 RUN cargo build --release --locked -p checker
 
-FROM alpine:3.24.2
+FROM alpine:3.24.2@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
 RUN apk add --no-cache ca-certificates \
     && addgroup -S -g 10001 uptime \
-    && adduser -S -D -H -u 10001 -G uptime uptime
+    && adduser -S -D -H -u 10001 -G uptime uptime \
+    && mkdir -p /run/uptime-lab \
+    && chown 10001:10001 /run/uptime-lab \
+    && chmod 0700 /run/uptime-lab
 COPY --from=builder /src/apps/checker/target/release/checker /usr/local/bin/uptime-lab-checker
 RUN chmod 0555 /usr/local/bin/uptime-lab-checker
 USER 10001:10001
+HEALTHCHECK --interval=10s --timeout=3s --retries=3 --start-period=5s \
+    CMD find /run/uptime-lab/ready -mmin -1 2>/dev/null | grep -q . || exit 1
 ENTRYPOINT ["/usr/local/bin/uptime-lab-checker"]
 DOCKER
 }
@@ -303,7 +316,7 @@ insert_after_line "$TMP/repo/compose.yaml" "  web:" $'    depends_on:\n      api
 expect_failure "Web hard dependency fails" "$CHECKER" "$TMP/repo"
 
 make_fixture
-replace_literal_once "$TMP/repo/compose.yaml" "image: postgres:18.6-alpine3.24" "image: postgres:latest"
+replace_literal_once "$TMP/repo/compose.yaml" "image: postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b" "image: postgres:latest"
 expect_failure "floating latest image fails" "$CHECKER" "$TMP/repo"
 
 make_fixture
@@ -375,11 +388,11 @@ mutate_service_line "$TMP/repo/compose.yaml" api '      test: ["CMD", "wget", "-
 expect_failure "API placeholder readiness marker fails" "$CHECKER" "$TMP/repo"
 
 make_fixture
-replace_literal_once "$TMP/repo/apps/api/Dockerfile" "FROM golang:1.27.5-alpine3.24 AS builder" "FROM golang:latest AS builder"
+replace_literal_once "$TMP/repo/apps/api/Dockerfile" "FROM golang:1.27.5-alpine3.24@sha256:b06f2e2c1335c73a9a528db388690cf5190e2d93d1352bfe962ddd2cfc21b968 AS builder" "FROM golang:latest AS builder"
 expect_failure "API floating builder image fails" "$CHECKER" "$TMP/repo"
 
 make_fixture
-replace_literal_once "$TMP/repo/apps/api/Dockerfile" "FROM alpine:3.24.2" "FROM alpine:latest"
+replace_literal_once "$TMP/repo/apps/api/Dockerfile" "FROM alpine:3.24.2@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6" "FROM alpine:latest"
 expect_failure "API floating runtime image fails" "$CHECKER" "$TMP/repo"
 
 make_fixture
@@ -414,11 +427,11 @@ rm "$TMP/repo/apps/checker/Cargo.lock"
 expect_failure "Checker missing Cargo.lock fails" "$CHECKER" "$TMP/repo"
 
 make_fixture
-replace_literal_once "$TMP/repo/apps/checker/Dockerfile" "FROM rust:1.98.1-alpine3.24 AS builder" "FROM rust:latest AS builder"
+replace_literal_once "$TMP/repo/apps/checker/Dockerfile" "FROM rust:1.98.1-alpine3.24@sha256:7cc1c22d77d9432f7fe012a70e6d3e555af54c2a6832700ed7d553f1769ae89f AS builder" "FROM rust:latest AS builder"
 expect_failure "Checker floating builder image fails" "$CHECKER" "$TMP/repo"
 
 make_fixture
-replace_literal_once "$TMP/repo/apps/checker/Dockerfile" "FROM alpine:3.24.2" "FROM alpine:latest"
+replace_literal_once "$TMP/repo/apps/checker/Dockerfile" "FROM alpine:3.24.2@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6" "FROM alpine:latest"
 expect_failure "Checker floating runtime image fails" "$CHECKER" "$TMP/repo"
 
 make_fixture

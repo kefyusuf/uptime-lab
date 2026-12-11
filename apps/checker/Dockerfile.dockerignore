@@ -1,0 +1,6 @@
+**
+!apps/
+!apps/checker/
+!apps/checker/**
+apps/checker/target
+apps/checker/.env*

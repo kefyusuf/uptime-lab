@@ -7,6 +7,12 @@ services:
       UPTIME_LAB_WEB_PORT: ${UPTIME_LAB_WEB_PORT:-4173}
     init: true
     read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 256
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 2s
@@ -15,7 +21,7 @@ services:
       start_period: 2s
 
   db:
-    image: postgres:18.6-alpine3.24
+    image: postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-uptime_lab}
       POSTGRES_USER: ${POSTGRES_USER:-uptime_lab}
@@ -46,6 +52,12 @@ services:
       PGSSLMODE: disable
     init: true
     read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 256
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/readyz"]
       interval: 2s
@@ -65,6 +77,12 @@ services:
       UPTIME_LAB_INTERNAL_AUTH_TOKEN: ${UPTIME_LAB_INTERNAL_AUTH_TOKEN:-uptime_lab_internal_local}
     init: true
     read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 256
     tmpfs:
       - /run/uptime-lab:uid=10001,gid=10001,mode=0700
     healthcheck:
