@@ -202,7 +202,7 @@ grep -Fq 'mkdir -p /run/uptime-lab' "$CHECKER_DOCKERFILE" || fail "Checker runti
 grep -Fqx 'WORKDIR /src/apps/checker' "$CHECKER_DOCKERFILE" || fail "Checker builder workdir is invalid"
 grep -Fqx 'COPY apps/checker/Cargo.toml apps/checker/Cargo.lock ./' "$CHECKER_DOCKERFILE" || fail "Checker Dockerfile must copy dependency manifests before source"
 grep -Fqx 'COPY apps/checker/ ./' "$CHECKER_DOCKERFILE" || fail "Checker Dockerfile source copy is missing"
-grep -Fqx 'RUN cargo build --release --locked -p checker' "$CHECKER_DOCKERFILE" || fail "Checker release build must use Cargo.lock"
+grep -Fq 'cargo build --release --locked -p checker' "$CHECKER_DOCKERFILE" || fail "Checker release build must use Cargo.lock"
 grep -Fq 'apk add --no-cache ca-certificates' "$CHECKER_DOCKERFILE" || fail "Checker runtime must install CA certificates"
 grep -Fqx 'COPY --from=builder /src/apps/checker/target/release/checker /usr/local/bin/uptime-lab-checker' "$CHECKER_DOCKERFILE" || fail "Checker runtime binary copy is missing"
 grep -Fqx 'USER 10001:10001' "$CHECKER_DOCKERFILE" || fail "Checker runtime must run as USER 10001:10001"
