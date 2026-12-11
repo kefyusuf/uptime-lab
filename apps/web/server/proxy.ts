@@ -73,6 +73,9 @@ export function forwardApi(
     headers: {
       Accept: 'application/json',
       'X-Request-Id': gatewayRequestId(req),
+      ...(config.publicApiToken
+        ? { Authorization: 'Bearer ' + config.publicApiToken }
+        : {}),
       ...(route.method === 'POST' ||
       route.method === 'PUT' ||
       route.method === 'PATCH'

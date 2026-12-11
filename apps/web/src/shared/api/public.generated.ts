@@ -384,6 +384,17 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description Missing or invalid public API credentials. */
+            401: {
+                headers: {
+                    "WWW-Authenticate"?: "Bearer";
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Unsupported collection method. */
             405: {
                 headers: {
@@ -435,6 +446,17 @@ export interface operations {
             /** @description Malformed request content. */
             400: {
                 headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid public API credentials. */
+            401: {
+                headers: {
+                    "WWW-Authenticate"?: "Bearer";
                     "Cache-Control"?: "no-store";
                     [name: string]: unknown;
                 };
@@ -516,6 +538,17 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description Missing or invalid public API credentials. */
+            401: {
+                headers: {
+                    "WWW-Authenticate"?: "Bearer";
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Monitor not found. */
             404: {
                 headers: {
@@ -560,6 +593,17 @@ export interface operations {
             /** @description Invalid delete request or monitorId is not a valid UUID. */
             400: {
                 headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid public API credentials. */
+            401: {
+                headers: {
+                    "WWW-Authenticate"?: "Bearer";
                     "Cache-Control"?: "no-store";
                     [name: string]: unknown;
                 };
@@ -629,6 +673,17 @@ export interface operations {
             /** @description Malformed request content or monitorId is not a valid UUID. */
             400: {
                 headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid public API credentials. */
+            401: {
+                headers: {
+                    "WWW-Authenticate"?: "Bearer";
                     "Cache-Control"?: "no-store";
                     [name: string]: unknown;
                 };
@@ -739,6 +794,17 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description Missing or invalid public API credentials. */
+            401: {
+                headers: {
+                    "WWW-Authenticate"?: "Bearer";
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Monitor not found. */
             404: {
                 headers: {
@@ -798,6 +864,17 @@ export interface operations {
             400: {
                 headers: {
                     /** @description Always bypass cached availability assessments. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid public API credentials. */
+            401: {
+                headers: {
+                    "WWW-Authenticate"?: "Bearer";
                     "Cache-Control"?: "no-store";
                     [name: string]: unknown;
                 };
@@ -872,6 +949,17 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description Missing or invalid public API credentials. */
+            401: {
+                headers: {
+                    "WWW-Authenticate"?: "Bearer";
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Monitor not found. */
             404: {
                 headers: {
@@ -933,6 +1021,17 @@ export interface operations {
             /** @description Invalid scheduling request. */
             400: {
                 headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid public API credentials. */
+            401: {
+                headers: {
+                    "WWW-Authenticate"?: "Bearer";
                     "Cache-Control"?: "no-store";
                     [name: string]: unknown;
                 };
@@ -1030,6 +1129,17 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description Missing or invalid public API credentials. */
+            401: {
+                headers: {
+                    "WWW-Authenticate"?: "Bearer";
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Monitor not found. */
             404: {
                 headers: {
@@ -1093,6 +1203,17 @@ export interface operations {
             /** @description Invalid incident request or cursor. */
             400: {
                 headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid public API credentials. */
+            401: {
+                headers: {
+                    "WWW-Authenticate"?: "Bearer";
                     "Cache-Control"?: "no-store";
                     [name: string]: unknown;
                 };

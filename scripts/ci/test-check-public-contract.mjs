@@ -342,6 +342,21 @@ function validDocument({ withIncidents = true } = {}) {
     document.paths['/monitors/{monitorId}/incidents'] = { get: incidentsOperation() };
     Object.assign(document.components.schemas, incidentSchemas());
   }
+  document.components.securitySchemes = {
+    bearerAuth: { type: 'http', scheme: 'bearer' },
+  };
+  for (const pathItem of Object.values(document.paths)) {
+    for (const operation of Object.values(pathItem)) {
+      operation.security = [{ bearerAuth: [] }];
+      operation.responses['401'] = {
+        ...problemResponse(),
+        headers: {
+          'WWW-Authenticate': { schema: { type: 'string', const: 'Bearer' } },
+          'Cache-Control': { schema: { type: 'string', const: 'no-store' } },
+        },
+      };
+    }
+  }
   return document;
 }
 
@@ -928,8 +943,8 @@ expectReject('POST latest-result fails', (d) => {
 }, '/monitors/{monitorId}/latest-result operations');
 expectReject('empty inventory GET operation fails', (d) => { d.paths['/monitors'].get = {}; }, 'inventory operationId must be listMonitors');
 expectReject('PUT lifecycle mutation fails', (d) => { d.paths['/monitors/{monitorId}'].put = {}; }, '/monitors/{monitorId} operations');
-expectReject('empty PATCH operation fails', (d) => { d.paths['/monitors/{monitorId}'].patch = {}; }, 'target edit operationId must be editMonitorTarget');
-expectReject('empty DELETE operation fails', (d) => { d.paths['/monitors/{monitorId}'].delete = {}; }, 'deletion operationId must be deleteMonitor');
+expectReject('empty PATCH operation fails', (d) => { d.paths['/monitors/{monitorId}'].patch = {}; }, 'target edit security must require bearerAuth');
+expectReject('empty DELETE operation fails', (d) => { d.paths['/monitors/{monitorId}'].delete = {}; }, 'deletion security must require bearerAuth');
 expectReject('missing POST fails', (d) => { delete d.paths['/monitors'].post; }, '/monitors operations');
 expectReject('missing GET by ID fails', (d) => { delete d.paths['/monitors/{monitorId}'].get; }, '/monitors/{monitorId} operations');
 expectReject('wrong register operationId fails', (d) => { d.paths['/monitors'].post.operationId = 'createMonitor'; }, 'operationId must be registerMonitor');
@@ -981,8 +996,8 @@ expectReject('Monitor additionalProperties relaxation fails', (d) => { d.compone
 expectReject('extra Monitor field fails', (d) => { d.components.schemas.Monitor.properties.enabled = { type: 'boolean' }; }, 'Monitor.properties keys');
 expectReject('missing required Monitor field fails', (d) => { d.components.schemas.Monitor.required = ['id', 'targetUrl']; }, 'Monitor.required');
 expectReject('root security fails', (d) => { d.security = []; }, 'root security must be absent');
-expectReject('operation security fails', (d) => { d.paths['/monitors'].post.security = []; }, 'POST /monitors must not define security');
-expectReject('securitySchemes fails', (d) => { d.components.securitySchemes = {}; }, 'components.securitySchemes must be absent');
+expectReject('operation security fails', (d) => { d.paths['/monitors'].post.security = []; }, 'POST /monitors security must require bearerAuth');
+expectReject('securitySchemes fails', (d) => { d.components.securitySchemes = {}; }, 'components.securitySchemes keys must be exactly [bearerAuth]');
 expectReject('root servers fails', (d) => { d.servers = [{ url: 'https://example.test' }]; }, 'root servers must be absent');
 expectReject('operation servers fails', (d) => { d.paths['/monitors'].post.servers = [{ url: 'https://example.test' }]; }, 'POST /monitors must not define servers');
 expectReject('extra component schema fails', (d) => { d.components.schemas.Future = { type: 'object' }; }, 'components.schemas keys');

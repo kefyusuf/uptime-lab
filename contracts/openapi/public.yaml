@@ -10,6 +10,8 @@ paths:
   /monitors:
     get:
       operationId: listMonitors
+      security:
+        - bearerAuth: []
       summary: List registered monitors
       description: >
         Local inventory ordered by persisted creation time descending, then UUID
@@ -45,6 +47,17 @@ paths:
             maxLength: 88
             pattern: '^[A-Za-z0-9_-]{88}$'
       responses:
+        '401':
+          description: Missing or invalid public API credentials.
+          headers:
+            WWW-Authenticate:
+              schema: { type: string, const: Bearer }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '200':
           description: Bounded inventory page; empty inventory is a successful empty page.
           headers:
@@ -85,6 +98,8 @@ paths:
                 $ref: '#/components/schemas/Problem'
     post:
       operationId: registerMonitor
+      security:
+        - bearerAuth: []
       summary: Register a monitor
       description: >
         Registers a new monitor. Duplicate target URLs are allowed and each
@@ -97,6 +112,17 @@ paths:
             schema:
               $ref: '#/components/schemas/CreateMonitorRequest'
       responses:
+        '401':
+          description: Missing or invalid public API credentials.
+          headers:
+            WWW-Authenticate:
+              schema: { type: string, const: Bearer }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '201':
           description: Monitor registered.
           headers:
@@ -159,6 +185,8 @@ paths:
   /monitors/{monitorId}:
     get:
       operationId: getMonitor
+      security:
+        - bearerAuth: []
       summary: Get a monitor
       description: >
         Local read of one Monitor. No query, including an empty trailing
@@ -174,6 +202,17 @@ paths:
             type: string
             format: uuid
       responses:
+        '401':
+          description: Missing or invalid public API credentials.
+          headers:
+            WWW-Authenticate:
+              schema: { type: string, const: Bearer }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '200':
           description: Monitor found.
           headers:
@@ -212,6 +251,8 @@ paths:
                 $ref: '#/components/schemas/Problem'
     delete:
       operationId: deleteMonitor
+      security:
+        - bearerAuth: []
       summary: Delete a monitor and all of its check evidence
       description: >
         Permanently removes the Monitor and every CheckRun referencing it,
@@ -228,6 +269,17 @@ paths:
           required: true
           schema: { type: string, format: uuid }
       responses:
+        '401':
+          description: Missing or invalid public API credentials.
+          headers:
+            WWW-Authenticate:
+              schema: { type: string, const: Bearer }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '204':
           description: Monitor and all of its check evidence were removed.
           headers:
@@ -273,6 +325,8 @@ paths:
                 $ref: '#/components/schemas/Problem'
     patch:
       operationId: editMonitorTarget
+      security:
+        - bearerAuth: []
       summary: Edit a monitor's target URL
       description: >
         Replaces the target URL of one Monitor on its existing immutable
@@ -300,6 +354,17 @@ paths:
             schema:
               $ref: '#/components/schemas/MonitorTargetEditRequest'
       responses:
+        '401':
+          description: Missing or invalid public API credentials.
+          headers:
+            WWW-Authenticate:
+              schema: { type: string, const: Bearer }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '200':
           description: Target edited; the closed Monitor shape reflects the updated target.
           headers:
@@ -377,6 +442,8 @@ paths:
   /monitors/{monitorId}/latest-result:
     get:
       operationId: getLatestCheckResult
+      security:
+        - bearerAuth: []
       summary: Get the latest terminal check result
       description: >
         Returns the latest terminal execution fact for the Monitor, ordered by
@@ -391,6 +458,17 @@ paths:
             type: string
             format: uuid
       responses:
+        '401':
+          description: Missing or invalid public API credentials.
+          headers:
+            WWW-Authenticate:
+              schema: { type: string, const: Bearer }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '200':
           description: Latest terminal execution result found.
           headers:
@@ -446,6 +524,8 @@ paths:
   "/monitors/{monitorId}/availability":
     "get":
       "operationId": "getMonitorAvailability"
+      "security":
+        - bearerAuth: []
       "parameters":
         -
           "name": "monitorId"
@@ -455,6 +535,21 @@ paths:
             "type": "string"
             "format": "uuid"
       "responses":
+        "401":
+          "description": "Missing or invalid public API credentials."
+          "headers":
+            "WWW-Authenticate":
+              "schema":
+                "type": "string"
+                "const": "Bearer"
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
+            "application/problem+json":
+              "schema":
+                "$ref": "#/components/schemas/Problem"
         "200":
           "description": "Assessment."
           "content":
@@ -524,6 +619,8 @@ paths:
   /monitors/{monitorId}/scheduling:
     get:
       operationId: getMonitorScheduling
+      security:
+        - bearerAuth: []
       summary: Read monitor scheduling state
       description: >
         Local scheduling snapshot, independent of availability. No query, including
@@ -536,6 +633,17 @@ paths:
           required: true
           schema: { type: string, format: uuid }
       responses:
+        '401':
+          description: Missing or invalid public API credentials.
+          headers:
+            WWW-Authenticate:
+              schema: { type: string, const: Bearer }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '200': &schedulingSuccess
           description: Persisted scheduling state.
           headers: &schedulingNoStore
@@ -574,6 +682,8 @@ paths:
               schema: { $ref: '#/components/schemas/Problem' }
     put:
       operationId: setMonitorScheduling
+      security:
+        - bearerAuth: []
       summary: Set monitor scheduling state
       description: >
         Sets desired state and returns it after commit, including repeated same-state
@@ -592,6 +702,17 @@ paths:
           application/json:
             schema: { $ref: '#/components/schemas/MonitorScheduling' }
       responses:
+        '401':
+          description: Missing or invalid public API credentials.
+          headers:
+            WWW-Authenticate:
+              schema: { type: string, const: Bearer }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '200': *schedulingSuccess
         '400': *schedulingInvalid
         '404':
@@ -622,6 +743,8 @@ paths:
   /monitors/{monitorId}/history:
     get:
       operationId: getMonitorHistory
+      security:
+        - bearerAuth: []
       summary: Read bounded terminal check-run history
       description: >
         Bounded terminal-only history page for one Monitor, ordered by terminal
@@ -667,6 +790,17 @@ paths:
             maxLength: 88
             pattern: '^[A-Za-z0-9_-]{88}$'
       responses:
+        '401':
+          description: Missing or invalid public API credentials.
+          headers:
+            WWW-Authenticate:
+              schema: { type: string, const: Bearer }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '200':
           description: Bounded terminal history page; empty history is a successful empty page.
           headers:
@@ -717,6 +851,8 @@ paths:
   /monitors/{monitorId}/incidents:
     get:
       operationId: getMonitorIncidents
+      security:
+        - bearerAuth: []
       summary: Read bounded durable incident history
       description: >
         Bounded durable incident page for one Monitor, ordered by opening
@@ -764,6 +900,17 @@ paths:
             maxLength: 88
             pattern: '^[A-Za-z0-9_-]{88}$'
       responses:
+        '401':
+          description: Missing or invalid public API credentials.
+          headers:
+            WWW-Authenticate:
+              schema: { type: string, const: Bearer }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '200':
           description: Bounded durable incident page; no incidents is a successful empty page.
           headers:
@@ -812,6 +959,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Single-operator bearer token configured outside the contract.
   schemas:
     MonitorTargetEditRequest:
       type: object

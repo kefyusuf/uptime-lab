@@ -1,23 +1,40 @@
 package config
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
 	"fmt"
 	"log/slog"
+	"math/big"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const testInternalToken = "0123456789abcdef0123456789abcdef"
+const testPublicToken = "fedcba9876543210fedcba9876543210fedcba98"
 
 func setValidInternalToken(t *testing.T) {
 	t.Helper()
 	t.Setenv(internalTokenEnv, testInternalToken)
 }
 
+func setValidPublicToken(t *testing.T) {
+	t.Helper()
+	t.Setenv(publicTokenEnv, testPublicToken)
+}
+
 func TestLoadUsesApplicationDefaults(t *testing.T) {
-	unsetEnv(t, "UPTIME_LAB_HTTP_ADDR", "UPTIME_LAB_LOG_LEVEL", internalAddrEnv)
+	unsetEnv(t, "UPTIME_LAB_HTTP_ADDR", "UPTIME_LAB_LOG_LEVEL", internalAddrEnv, publicTokenEnv, internalTLSCertEnv, internalTLSKeyEnv, internalTLSClientCAEnv)
 	setValidInternalToken(t)
+	setValidPublicToken(t)
 
 	got, err := Load()
 	if err != nil {
@@ -32,6 +49,13 @@ func TestLoadUsesApplicationDefaults(t *testing.T) {
 	}
 	if got.InternalAuthToken != testInternalToken {
 		t.Fatal("InternalAuthToken was not loaded from the environment")
+	}
+	if got.PublicAuthToken != testPublicToken {
+		t.Fatal("PublicAuthToken was not loaded from the environment")
+	}
+	tlsConfig, err := got.InternalTLSConfig()
+	if err != nil || tlsConfig != nil {
+		t.Fatalf("InternalTLSConfig() = %v, %v; want nil, nil when TLS is unconfigured", tlsConfig, err)
 	}
 	if got.LogLevel != slog.LevelInfo {
 		t.Fatalf("LogLevel = %v, want %v", got.LogLevel, slog.LevelInfo)
@@ -49,6 +73,7 @@ func TestLoadInternalAuthGuardrails(t *testing.T) {
 
 	t.Run("loopback internal listener may omit the token", func(t *testing.T) {
 		unsetEnv(t, internalTokenEnv)
+		setValidPublicToken(t)
 		t.Setenv(internalAddrEnv, "127.0.0.1:18081")
 		got, err := Load()
 		if err != nil {
@@ -77,6 +102,7 @@ func TestLoadInternalAuthGuardrails(t *testing.T) {
 
 	t.Run("token is never rendered", func(t *testing.T) {
 		setValidInternalToken(t)
+		setValidPublicToken(t)
 		got, err := Load()
 		if err != nil {
 			t.Fatalf("Load() error = %v", err)
@@ -92,6 +118,7 @@ func TestLoadInternalAuthGuardrails(t *testing.T) {
 func TestLoadAcceptsSupportedLogLevels(t *testing.T) {
 	unsetEnv(t, "UPTIME_LAB_HTTP_ADDR")
 	setValidInternalToken(t)
+	setValidPublicToken(t)
 	t.Setenv("UPTIME_LAB_HTTP_ADDR", ":8080")
 
 	tests := []struct {
@@ -120,6 +147,7 @@ func TestLoadAcceptsSupportedLogLevels(t *testing.T) {
 
 func TestLoadRejectsInvalidLogLevel(t *testing.T) {
 	setValidInternalToken(t)
+	setValidPublicToken(t)
 	t.Setenv("UPTIME_LAB_HTTP_ADDR", ":8080")
 	t.Setenv("UPTIME_LAB_LOG_LEVEL", "verbose")
 
@@ -159,6 +187,7 @@ func TestConfigRenderingDoesNotExposePostgresSecrets(t *testing.T) {
 	const secret = "task6-super-secret-password"
 
 	setValidInternalToken(t)
+	setValidPublicToken(t)
 	t.Setenv("UPTIME_LAB_HTTP_ADDR", ":8080")
 	t.Setenv("UPTIME_LAB_LOG_LEVEL", "info")
 	t.Setenv("PGPASSWORD", secret)
@@ -173,6 +202,185 @@ func TestConfigRenderingDoesNotExposePostgresSecrets(t *testing.T) {
 	if strings.Contains(rendered, secret) {
 		t.Fatalf("rendered config leaked PGPASSWORD: %q", rendered)
 	}
+}
+
+func TestLoadPublicAuthGuardrails(t *testing.T) {
+	t.Run("wildcard public listener requires a token", func(t *testing.T) {
+		unsetEnv(t, publicTokenEnv)
+		setValidInternalToken(t)
+		t.Setenv("UPTIME_LAB_HTTP_ADDR", ":8080")
+		if _, err := Load(); err == nil {
+			t.Fatal("Load() error = nil, want missing public token error")
+		}
+	})
+
+	t.Run("loopback public listener may omit the token", func(t *testing.T) {
+		unsetEnv(t, publicTokenEnv)
+		setValidInternalToken(t)
+		t.Setenv("UPTIME_LAB_HTTP_ADDR", "127.0.0.1:18080")
+		got, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
+		}
+		if got.PublicAuthToken != "" {
+			t.Fatalf("PublicAuthToken = %q, want empty", got.PublicAuthToken)
+		}
+	})
+
+	t.Run("token shorter than 32 characters is rejected", func(t *testing.T) {
+		setValidInternalToken(t)
+		t.Setenv("UPTIME_LAB_HTTP_ADDR", ":8080")
+		t.Setenv(publicTokenEnv, "0123456789abcdef0123456789abcde")
+		if _, err := Load(); err == nil {
+			t.Fatal("Load() error = nil, want short public token error")
+		}
+	})
+
+	t.Run("token is never rendered", func(t *testing.T) {
+		setValidInternalToken(t)
+		setValidPublicToken(t)
+		t.Setenv("UPTIME_LAB_HTTP_ADDR", ":8080")
+		got, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
+		}
+		for _, rendered := range []string{got.String(), fmt.Sprintf("%+v", got)} {
+			if strings.Contains(rendered, testPublicToken) {
+				t.Fatalf("rendered config leaked the public token: %q", rendered)
+			}
+		}
+	})
+}
+
+func TestLoadInternalTLSGuardrails(t *testing.T) {
+	unsetTLSEnv := func(t *testing.T) {
+		t.Helper()
+		unsetEnv(t, internalTLSCertEnv, internalTLSKeyEnv, internalTLSClientCAEnv)
+		setValidInternalToken(t)
+		setValidPublicToken(t)
+		t.Setenv("UPTIME_LAB_HTTP_ADDR", ":8080")
+	}
+
+	t.Run("certificate without key is rejected", func(t *testing.T) {
+		unsetTLSEnv(t)
+		t.Setenv(internalTLSCertEnv, filepath.Join(t.TempDir(), "cert.pem"))
+		if _, err := Load(); err == nil {
+			t.Fatal("Load() error = nil, want unpaired TLS files error")
+		}
+	})
+
+	t.Run("key without certificate is rejected", func(t *testing.T) {
+		unsetTLSEnv(t)
+		t.Setenv(internalTLSKeyEnv, filepath.Join(t.TempDir(), "key.pem"))
+		if _, err := Load(); err == nil {
+			t.Fatal("Load() error = nil, want unpaired TLS files error")
+		}
+	})
+
+	t.Run("client CA without a server pair is rejected", func(t *testing.T) {
+		unsetTLSEnv(t)
+		t.Setenv(internalTLSClientCAEnv, filepath.Join(t.TempDir(), "ca.pem"))
+		if _, err := Load(); err == nil {
+			t.Fatal("Load() error = nil, want client CA without server pair error")
+		}
+	})
+
+	t.Run("malformed TLS material is rejected", func(t *testing.T) {
+		unsetTLSEnv(t)
+		dir := t.TempDir()
+		certFile := filepath.Join(dir, "cert.pem")
+		keyFile := filepath.Join(dir, "key.pem")
+		if err := os.WriteFile(certFile, []byte("not a certificate"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(keyFile, []byte("not a key"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv(internalTLSCertEnv, certFile)
+		t.Setenv(internalTLSKeyEnv, keyFile)
+		if _, err := Load(); err == nil {
+			t.Fatal("Load() error = nil, want malformed TLS material error")
+		}
+	})
+
+	t.Run("valid pair enables server-auth TLS", func(t *testing.T) {
+		unsetTLSEnv(t)
+		certFile, keyFile := writeSelfSignedPair(t)
+		t.Setenv(internalTLSCertEnv, certFile)
+		t.Setenv(internalTLSKeyEnv, keyFile)
+		got, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
+		}
+		tlsConfig, err := got.InternalTLSConfig()
+		if err != nil {
+			t.Fatalf("InternalTLSConfig() error = %v", err)
+		}
+		if tlsConfig == nil {
+			t.Fatal("InternalTLSConfig() = nil, want TLS config")
+		}
+		if tlsConfig.MinVersion != tls.VersionTLS12 {
+			t.Fatalf("MinVersion = %v, want TLS 1.2", tlsConfig.MinVersion)
+		}
+		if tlsConfig.ClientAuth != tls.NoClientCert {
+			t.Fatalf("ClientAuth = %v, want NoClientCert", tlsConfig.ClientAuth)
+		}
+	})
+
+	t.Run("client CA switches to mTLS", func(t *testing.T) {
+		unsetTLSEnv(t)
+		certFile, keyFile := writeSelfSignedPair(t)
+		t.Setenv(internalTLSCertEnv, certFile)
+		t.Setenv(internalTLSKeyEnv, keyFile)
+		t.Setenv(internalTLSClientCAEnv, certFile)
+		got, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
+		}
+		tlsConfig, err := got.InternalTLSConfig()
+		if err != nil {
+			t.Fatalf("InternalTLSConfig() error = %v", err)
+		}
+		if tlsConfig == nil || tlsConfig.ClientAuth != tls.RequireAndVerifyClientCert {
+			t.Fatalf("ClientAuth = %v, want RequireAndVerifyClientCert", tlsConfig)
+		}
+	})
+}
+
+func writeSelfSignedPair(t *testing.T) (string, string) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "localhost"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(24 * time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment | x509.KeyUsageCertSign,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
+		DNSNames:     []string{"localhost"},
+		IsCA:         true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatalf("create certificate: %v", err)
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatalf("marshal key: %v", err)
+	}
+	dir := t.TempDir()
+	certFile := filepath.Join(dir, "cert.pem")
+	keyFile := filepath.Join(dir, "key.pem")
+	if err := os.WriteFile(certFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return certFile, keyFile
 }
 
 func unsetEnv(t *testing.T, names ...string) {

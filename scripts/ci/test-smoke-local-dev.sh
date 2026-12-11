@@ -81,6 +81,10 @@ if [[ "$joined" == *"exec -T api wget"* && "$joined" == *"/readyz"* ]]; then
   exit 8
 fi
 
+if [[ "$joined" == *"exec -T api wget"* && "$joined" == *"http://127.0.0.1:8080/monitors"* && "$joined" != *"Authorization: Bearer"* ]]; then
+  exit 8
+fi
+
 if [[ "$joined" == *"exec -T api wget"* && "$joined" == *"--post-data="* && "$joined" == *"/monitors"* ]]; then
   [[ -f "$migrated" ]] || exit 44
   : > "$product"

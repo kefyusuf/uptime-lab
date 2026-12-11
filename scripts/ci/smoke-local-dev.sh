@@ -203,6 +203,8 @@ json_availability_evidence_keys() { json_availability_fields "$1" | awk -F '\t' 
 
 MONITOR_ID=""
 MONITOR_TARGET="http://web/"
+# Matches the documented local-development default in compose.yaml.
+PUBLIC_API_TOKEN="uptime_lab_public_local_dev_token_32"
 MONITOR_CREATED_AT=""
 CHECK_RUN_ID=""
 CHECK_RUN_DURATION_MS=""
@@ -212,7 +214,13 @@ create_monitor() {
   local target
   local created_at
 
+  if compose exec -T api wget -q -O - http://127.0.0.1:8080/monitors >/dev/null 2>&1; then
+    printf 'Unauthenticated public API request unexpectedly succeeded\n' >&2
+    return 1
+  fi
+
   response="$(compose exec -T api wget -q -O - \
+    --header="Authorization: Bearer $PUBLIC_API_TOKEN" \
     --header='Content-Type: application/json' \
     --post-data='{"targetUrl":"http://web/"}' \
     http://127.0.0.1:8080/monitors)"
@@ -243,7 +251,7 @@ assert_monitor_get() {
   local target
   local created_at
 
-  response="$(compose exec -T api wget -q -O - "http://127.0.0.1:8080/monitors/$MONITOR_ID")"
+  response="$(compose exec -T api wget -q -O - --header="Authorization: Bearer $PUBLIC_API_TOKEN" "http://127.0.0.1:8080/monitors/$MONITOR_ID")"
   id="$(json_id "$response")"
   target="$(json_target_url "$response")"
   created_at="$(json_created_at "$response")"
@@ -265,7 +273,7 @@ assert_monitor_get() {
 }
 
 assert_monitor_absent() {
-  if compose exec -T api wget -q -O - "http://127.0.0.1:8080/monitors/$MONITOR_ID" >/dev/null 2>&1; then
+  if compose exec -T api wget -q -O - --header="Authorization: Bearer $PUBLIC_API_TOKEN" "http://127.0.0.1:8080/monitors/$MONITOR_ID" >/dev/null 2>&1; then
     printf 'Monitor %s unexpectedly survived destructive reset\n' "$MONITOR_ID" >&2
     return 1
   fi
@@ -380,7 +388,7 @@ assert_latest_result_public_read() {
   local completed_at
   local parseable
 
-  response="$(compose exec -T api wget -q -O -     "http://127.0.0.1:8080/monitors/$MONITOR_ID/latest-result")"
+  response="$(compose exec -T api wget -q -O - --header="Authorization: Bearer $PUBLIC_API_TOKEN" "http://127.0.0.1:8080/monitors/$MONITOR_ID/latest-result")"
 
   keys="$(json_keys "$response")"
   check_id="$(json_check_id "$response")"
@@ -424,7 +432,7 @@ assert_latest_result_public_read() {
 
 assert_availability_public_read() {
   local response status reason check_id completed_at evaluated_at valid
-  response="$(compose exec -T api wget -q -O - "http://127.0.0.1:8080/monitors/$MONITOR_ID/availability")"
+  response="$(compose exec -T api wget -q -O - --header="Authorization: Bearer $PUBLIC_API_TOKEN" "http://127.0.0.1:8080/monitors/$MONITOR_ID/availability")"
   [[ "$(json_availability_keys "$response")" == "evaluatedAt,evidence,reason,status" && "$(json_availability_evidence_keys "$response")" == "checkId,completedAt" ]] || {
     printf 'GET availability must have exact assessment/evidence keys: %s\n' "$response" >&2; return 1;
   }

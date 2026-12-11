@@ -65,6 +65,51 @@ fn config_auth_token_is_validated_and_never_debug_printed() {
 }
 
 #[test]
+fn config_accepts_https_and_validates_tls_files() {
+    let https = CheckerConfig::parse(Some("https://api:8081"))
+        .expect("https control-plane URL should be accepted");
+    assert!(https.tls_ca_file().is_none());
+
+    let configured = CheckerConfig::parse(Some("https://api:8081"))
+        .expect("https control-plane URL should be accepted")
+        .with_tls_files(
+            Some("/run/secrets/tls/ca.pem".to_string()),
+            Some("/run/secrets/tls/client.pem".to_string()),
+            Some("/run/secrets/tls/client-key.pem".to_string()),
+        )
+        .expect("paired TLS files should be accepted");
+    assert!(configured.has_tls_files());
+    assert_eq!(
+        configured
+            .tls_ca_file()
+            .map(|p| p.to_string_lossy().into_owned()),
+        Some("/run/secrets/tls/ca.pem".to_string())
+    );
+
+    // Unpaired client cert/key.
+    assert!(
+        CheckerConfig::parse(Some("https://api:8081"))
+            .expect("https URL")
+            .with_tls_files(None, Some("/run/secrets/tls/client.pem".to_string()), None)
+            .is_err()
+    );
+    // TLS files against a plaintext URL must fail closed.
+    assert!(
+        CheckerConfig::parse(Some("http://api:8081"))
+            .expect("http URL")
+            .with_tls_files(Some("/run/secrets/tls/ca.pem".to_string()), None, None)
+            .is_err()
+    );
+    // Blank paths are rejected.
+    assert!(
+        CheckerConfig::parse(Some("https://api:8081"))
+            .expect("https URL")
+            .with_tls_files(Some(" ".to_string()), None, None)
+            .is_err()
+    );
+}
+
+#[test]
 fn readiness_marker_is_created_only_after_worker_started_event() {
     let marker = temp_marker();
     let sink = LifecycleEventSink::with_ready_path(marker.clone());
