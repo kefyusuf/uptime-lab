@@ -67,8 +67,10 @@ func NewCompatibilityChecker(db *sql.DB) (*CompatibilityChecker, error) {
 }
 
 // Check reports whether the existing database migration metadata exactly matches the embedded repository migrations.
-// Verdicts are cached for readinessCacheTTL so probe-rate checks do not list
-// migration metadata on every call.
+// Successful verdicts are cached for readinessCacheTTL so probe-rate checks
+// do not list migration metadata on every call. Failures are never cached:
+// schema incompatibility is the state an external migrator fixes, and the
+// next probe after `up` must observe it immediately.
 func (checker *CompatibilityChecker) Check(ctx context.Context) error {
 	checker.mu.Lock()
 	defer checker.mu.Unlock()
@@ -83,9 +85,13 @@ func (checker *CompatibilityChecker) Check(ctx context.Context) error {
 		result = validateAppliedMigrations(checker.expected, rows)
 	}
 
-	checker.cachedErr = result
-	checker.cachedAt = time.Now()
-	checker.cacheValid = true
+	if result == nil {
+		checker.cachedErr = result
+		checker.cachedAt = time.Now()
+		checker.cacheValid = true
+	} else {
+		checker.cacheValid = false
+	}
 	return result
 }
 
