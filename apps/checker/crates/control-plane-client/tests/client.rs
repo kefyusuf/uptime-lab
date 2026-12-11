@@ -68,6 +68,23 @@ impl Transport for RecordingTransport {
     }
 }
 
+fn request_id_of(request: &HttpRequest) -> Option<String> {
+    request
+        .headers
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("x-request-id"))
+        .map(|(_, value)| value.clone())
+}
+
+fn assert_correlation_id(value: Option<&String>) {
+    let value = value.expect("request must carry x-request-id");
+    assert_eq!(value.len(), 32, "correlation id must be 32 chars");
+    assert!(
+        value.bytes().all(|byte| byte.is_ascii_hexdigit()),
+        "correlation id must be hex: {value}"
+    );
+}
+
 fn response(status: u16, content_type: Option<&str>, body: &str) -> HttpResponse {
     let mut headers = Vec::new();
     if let Some(value) = content_type {
@@ -114,6 +131,7 @@ fn claim_posts_exact_path_without_body_and_decodes_fixture() {
             .iter()
             .any(|(name, _)| name.eq_ignore_ascii_case("content-type"))
     );
+    assert_correlation_id(request_id_of(request).as_ref());
     assert_eq!(*timeout, Duration::from_secs(5));
 }
 
@@ -235,7 +253,14 @@ fn canonical_result_fixtures_prepare_exact_retry_bytes() {
                 .map(|(_, value)| value.as_str()),
             Some("application/json")
         );
+        assert_correlation_id(request_id_of(request).as_ref());
     }
+    let first_id = request_id_of(&requests[0].0).expect("first request id");
+    let second_id = request_id_of(&requests[1].0).expect("second request id");
+    assert_ne!(
+        first_id, second_id,
+        "each operation must originate a fresh correlation id"
+    );
 
     let failure = client
         .prepare_result(

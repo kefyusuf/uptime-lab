@@ -2,12 +2,13 @@ import { createServer, type Server } from 'node:http';
 import type { WebConfig } from './config.js';
 import { serveAsset, type AssetIndex } from './assets.js';
 import { checkBrowserBoundary, createGateway } from './gateway.js';
-import { gatewayError } from './proxy.js';
+import { gatewayError, gatewayRequestId } from './proxy.js';
 export interface WebLog {
   category: string;
   method: string;
   status: number;
   durationMs: number;
+  requestId?: string;
 }
 type LogSink = (entry: WebLog) => void;
 const csp =
@@ -50,6 +51,7 @@ export function createWebServer(
             : 'OTHER',
           status: res.statusCode,
           durationMs: Math.max(0, Math.round(performance.now() - started)),
+          requestId: category === 'api' ? gatewayRequestId(req) : undefined,
         }),
       );
       res.setHeader('X-Content-Type-Options', 'nosniff');

@@ -2,7 +2,9 @@
 
 mod worker;
 
-pub use worker::{EventSink, NoopEventSink, Sleeper, ThreadSleeper, Worker, WorkerEvent};
+pub use worker::{
+    EventSink, NoopEventSink, Sleeper, ThreadSleeper, Worker, WorkerEvent, WorkerStats,
+};
 
 use std::{
     error::Error,

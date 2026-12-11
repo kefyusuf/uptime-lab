@@ -612,6 +612,28 @@ describe('actual HTTP gateway', () => {
     expect(result.headers['set-cookie']).toBeUndefined();
     expect(result.headers['x-internal']).toBeUndefined();
   });
+  it('generates a correlation id shared upstream and downstream', async () => {
+    const result = await call('/api/monitors/id', 'GET', {});
+    expect(captured).toHaveLength(1);
+    const upstreamId = captured[0].headers['x-request-id'];
+    expect(upstreamId).toMatch(/^[0-9a-f]{32}$/);
+    expect(result.headers['x-request-id']).toBe(upstreamId);
+  });
+  it('propagates a valid incoming correlation id unchanged', async () => {
+    const result = await call('/api/monitors/id', 'GET', {
+      'X-Request-Id': 'trace-abc_123',
+    });
+    expect(captured[0].headers['x-request-id']).toBe('trace-abc_123');
+    expect(result.headers['x-request-id']).toBe('trace-abc_123');
+  });
+  it('replaces an invalid incoming correlation id', async () => {
+    const result = await call('/api/monitors/id', 'GET', {
+      'X-Request-Id': 'bad/id with spaces',
+    });
+    const upstreamId = captured[0].headers['x-request-id'];
+    expect(upstreamId).toMatch(/^[0-9a-f]{32}$/);
+    expect(result.headers['x-request-id']).toBe(upstreamId);
+  });
   it('preserves204 and problem status with no-store', async () => {
     status = 204;
     body = '';

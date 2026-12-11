@@ -36,6 +36,23 @@ fn run() -> Result<(), Box<dyn Error>> {
 
     let worker = Worker::new(control_plane, probe, sleeper, Arc::clone(&events));
     worker.run(&shutdown);
+    let stats = worker.stats();
+    eprintln!(
+        "event=worker_stats claim_no_work={} claim_ambiguous_pauses={} claim_backoffs={} \
+         checks_claimed={} probes_completed={} results_delivered={} results_failed={} \
+         result_retries={} worker_panics={} active_probes={} drain_timeouts={}",
+        stats.claim_no_work,
+        stats.claim_ambiguous_pauses,
+        stats.claim_backoffs,
+        stats.checks_claimed,
+        stats.probes_completed,
+        stats.results_delivered,
+        stats.results_failed,
+        stats.result_retries,
+        stats.worker_panics,
+        stats.active_probes,
+        stats.drain_timeouts,
+    );
     events.clear_ready();
 
     Ok(())

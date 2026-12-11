@@ -3,7 +3,11 @@
 mod json;
 mod transport;
 
-use std::{collections::BTreeMap, time::Duration};
+use std::{
+    collections::BTreeMap,
+    sync::atomic::{AtomicU64, Ordering},
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 use checker_core::{ClaimError, ControlPlane, ProbeOutcome, ShutdownToken, SubmitError, WorkItem};
 
@@ -18,6 +22,34 @@ const CLAIM_PATH: &str = "/internal/checks/claim";
 const RESULT_PREFIX: &str = "/internal/checks/";
 const RESULT_SUFFIX: &str = "/result";
 const JSON_CONTENT_TYPE: &str = "application/json";
+const REQUEST_ID_HEADER: &str = "x-request-id";
+
+static REQUEST_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+fn splitmix64(mut value: u64) -> u64 {
+    value = value.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    value = (value ^ (value >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    value = (value ^ (value >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    value ^ (value >> 31)
+}
+
+/// Originates a fresh 32-hex correlation ID for one control-plane operation.
+/// The format matches the Go API's generated IDs so a single ID can be
+/// traced across Checker logs and API access logs. Uniqueness within the
+/// process comes from the sequence counter; the time/pid mix decorrelates
+/// restarts and replicas. It is a correlation handle, not a secret.
+fn new_request_id() -> String {
+    let sequence = REQUEST_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos() as u64)
+        .unwrap_or(0);
+    let pid = u64::from(std::process::id());
+    let high =
+        splitmix64(sequence ^ nanos.rotate_left(21) ^ pid.wrapping_mul(0xD1B5_4A32_D192_ED03));
+    let low = splitmix64(high ^ sequence.wrapping_add(0x9E37_79B9_7F4A_7C15) ^ nanos);
+    format!("{high:016x}{low:016x}")
+}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PreparedResult {
@@ -86,7 +118,7 @@ where
         let request = HttpRequest {
             method: "POST",
             path: CLAIM_PATH.to_string(),
-            headers: Vec::new(),
+            headers: vec![(REQUEST_ID_HEADER.to_string(), new_request_id())],
             body: Vec::new(),
         };
 
@@ -116,7 +148,10 @@ where
         let request = HttpRequest {
             method: "PUT",
             path: result.path.clone(),
-            headers: vec![("content-type".to_string(), JSON_CONTENT_TYPE.to_string())],
+            headers: vec![
+                ("content-type".to_string(), JSON_CONTENT_TYPE.to_string()),
+                (REQUEST_ID_HEADER.to_string(), new_request_id()),
+            ],
             body: result.body.clone(),
         };
 
