@@ -34,6 +34,13 @@ public address, or a policy-scoped test harness), live measurement is deferred a
 only backfilled-evidence analysis (below) may run. Do not substitute arbitrary
 third-party targets.
 
+**Status (2026-12-11):** the backfilled-evidence analysis was executed and
+recorded in `scheduler-characterization-evidence.md` (claim-path sub-millisecond
+at 25×50 scale; no scheduler redesign justified; indexed `next_check_at` stays
+deferred). The live-probe portion remains deferred by owner decision — no
+package-owned controlled target has been approved — and this protocol is retained
+for whenever that gate opens.
+
 ## Bounded protocol (when the gate is met)
 
 - Scale: at most the populated-evidence shape (25 Monitors × 50 retained terminal
