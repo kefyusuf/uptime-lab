@@ -1,11 +1,11 @@
 # Scheduler and Detection Characterization — Evidence Record
 
 **Recorded:** 2026-12-11
-**Scope:** backfilled-evidence (claim-path) analysis executed per
-`scheduler-detection-characterization.md`. No probing was performed; no
-live-probe mixes were run (see "Deferred" below). This record qualifies
-behavior at the protocol scale only — it is not a supported Monitor count,
-capacity claim, or SLO.
+**Scope:** backfilled-evidence (claim-path) analysis executed 2026-12-11 and
+live probe mixes executed 2026-12-12 per
+`scheduler-detection-characterization.md`. This record qualifies behavior at
+the protocol scale only — it is not a supported Monitor count, capacity
+claim, or SLO.
 
 ## Method
 

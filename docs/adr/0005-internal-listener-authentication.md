@@ -62,6 +62,13 @@ listener split; this amendment supersedes only the "remains a gate" statements:
   the browser never holds it. The public OpenAPI declares
   `components.securitySchemes.bearerAuth` and per-operation `security`.
 
+Implementation note (2026-12-12): the gateway no longer injects this
+machine token for browser traffic. Browsers carry the operator session
+cookie instead (ADR-0010, login UI in #150); the machine bearer remains
+for scripts, CI harnesses, and recovery, resolving to an admin-equivalent
+identity. A presented session cookie must validate — there is no bearer
+fallback.
+
 ## Related Documentation
 
 - [Container View](../architecture/container-view.md)

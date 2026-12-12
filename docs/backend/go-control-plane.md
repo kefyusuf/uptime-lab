@@ -285,7 +285,7 @@ Canonical Compose publishes no application host ports.
 
 The Rust Checker reaches the internal API through `http://api:8081` inside the Compose network. The internal execution routes are served on a dedicated listener (`UPTIME_LAB_INTERNAL_HTTP_ADDR`, default `:8081`), separate from the public listener, and require a bearer token (`UPTIME_LAB_INTERNAL_AUTH_TOKEN`) whenever the internal listener is not loopback-bound. Setting `UPTIME_LAB_INTERNAL_TLS_CERT_FILE`/`UPTIME_LAB_INTERNAL_TLS_KEY_FILE` enables TLS 1.2+ on that listener, and `UPTIME_LAB_INTERNAL_TLS_CLIENT_CA_FILE` additionally requires verified client certificates (mTLS); the bearer token stays required in all modes.
 
-The public listener requires authentication whenever it is bound beyond loopback — the default `:8080` bind fails closed without a credential. Two credential kinds resolve to identities (ADR-0010): an operator session cookie (`POST /auth/login` issues an opaque server-side session; roles are hierarchical `viewer < operator < admin`, viewers are rejected with 403 on mutations and only admins may administer users) and the shared machine bearer token (`UPTIME_LAB_PUBLIC_AUTH_TOKEN`, minimum 32 characters), which resolves to an admin-equivalent identity for scripts and recovery. A presented session cookie must validate — there is no bearer fallback. The web gateway still injects the machine token server-side for browser traffic until the login UI lands. `/livez` and `/readyz` stay unauthenticated for healthchecks, while `/metrics` requires a credential. The first admin is seeded at startup from `UPTIME_LAB_BOOTSTRAP_ADMIN_USERNAME`/`_PASSWORD` only while the users table is empty.
+The public listener requires authentication whenever it is bound beyond loopback — the default `:8080` bind fails closed without a credential. Two credential kinds resolve to identities (ADR-0010): an operator session cookie (`POST /auth/login` issues an opaque server-side session; roles are hierarchical `viewer < operator < admin`, viewers are rejected with 403 on mutations and only admins may administer users) and the shared machine bearer token (`UPTIME_LAB_PUBLIC_AUTH_TOKEN`, minimum 32 characters), which resolves to an admin-equivalent identity for scripts and recovery. A presented session cookie must validate — there is no bearer fallback. The web gateway forwards only the session cookie and injects no credential: browser traffic authenticates with the session, direct API clients use the machine bearer. `/livez` and `/readyz` stay unauthenticated for healthchecks, while `/metrics` requires a credential. The first admin is seeded at startup from `UPTIME_LAB_BOOTSTRAP_ADMIN_USERNAME`/`_PASSWORD` only while the users table is empty.
 
 ## CI
 
@@ -344,12 +344,10 @@ This capability adds no notification/delivery (R4), uptime percentage, maintenan
 
 Still deferred:
 
-- public Monitor operations beyond the eleven implemented (create, inventory, read, latest-result, availability, scheduling GET/PUT, delete, history, target-edit, incidents);
+- public Monitor operations beyond the twenty-one implemented (the thirteen monitoring operations plus the eight identity operations);
 - incident notification/delivery (R4);
 - full CheckRun history and materialized availability history;
 - mutable Monitor lifecycle beyond the edited target URL;
 - multi-worker coordination/leases;
 - broker/outbox;
-- authentication/authorization;
-- CORS/rate limiting;
 - public ingress/TLS/deployment topology.

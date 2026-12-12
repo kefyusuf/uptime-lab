@@ -187,7 +187,7 @@ Three trust transitions remain material:
 2. internal work/result data crossing Go/Rust;
 3. target/DNS/network behavior entering Rust.
 
-The second and third transitions are implemented. React and its local gateway are now implemented; public authentication/authorization, ingress/TLS and remote release remain deferred.
+The second and third transitions are implemented. React and its local gateway are now implemented; operator authentication/authorization is implemented as embedded RBAC (ADR-0010); ingress/TLS and remote release remain deferred.
 
 ## Related Decisions
 
