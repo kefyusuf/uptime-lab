@@ -94,6 +94,12 @@ impl HttpProbe<SystemResolver> {
     pub fn new() -> Self {
         Self::with_resolver(SystemResolver)
     }
+
+    /// Probe with the characterization destination policy. Measurement
+    /// harnesses only; production uses `Self::new`.
+    pub fn with_characterization_mode(enabled: bool) -> Self {
+        Self::with_resolver_and_characterization_mode(SystemResolver, enabled)
+    }
 }
 
 impl Default for HttpProbe<SystemResolver> {
@@ -110,6 +116,17 @@ where
         Self {
             engine: ProbeEngine::new(
                 DestinationPolicy::new(resolver),
+                DirectConnector,
+                production_tls_config(),
+                OVERALL_TIMEOUT,
+            ),
+        }
+    }
+
+    pub fn with_resolver_and_characterization_mode(resolver: R, enabled: bool) -> Self {
+        Self {
+            engine: ProbeEngine::new(
+                DestinationPolicy::with_characterization_mode(resolver, enabled),
                 DirectConnector,
                 production_tls_config(),
                 OVERALL_TIMEOUT,

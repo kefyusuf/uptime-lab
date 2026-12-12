@@ -1,0 +1,22 @@
+services:
+  checker:
+    build:
+      context: .
+      dockerfile: apps/checker/Dockerfile.characterization
+  target:
+    image: node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4
+    command: ["node", "/app/target-server.mjs"]
+    volumes:
+      - ./scripts/characterization:/app:ro
+    ports:
+      - "127.0.0.1:19080:80"
+    networks:
+      default:
+        aliases:
+          - target.internal
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/healthz"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
+      start_period: 2s

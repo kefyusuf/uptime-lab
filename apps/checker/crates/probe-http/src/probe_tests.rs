@@ -14,7 +14,8 @@ use rustls::{
 };
 
 use crate::{
-    DestinationError, DestinationPolicy, ResolveError, Resolver, ValidatedDestination,
+    DestinationError, DestinationPolicy, ResolveError, Resolver, SystemResolver,
+    ValidatedDestination,
     probe::{
         Connector, DirectConnector, HopPolicy, ManagedStream, ProbeEngine, ProbeFailureKind,
         ProbeResult,
@@ -593,6 +594,31 @@ fn https_redirect_to_http_is_policy_rejected_before_reresolution() {
         calls.lock().expect("resolver calls").as_slice(),
         ["fixture.test"],
         "HTTPS downgrade must be rejected before redirect DNS/connect"
+    );
+}
+
+#[test]
+fn characterization_policy_gates_loopback_destinations() {
+    let deadline = Instant::now() + Duration::from_secs(5);
+
+    let production = DestinationPolicy::new(SystemResolver);
+    assert!(matches!(
+        production.validate("http://127.0.0.1/", deadline),
+        Err(DestinationError::PolicyRejected)
+    ));
+    // Public IP literals stay acceptable under the production policy.
+    assert!(
+        production
+            .validate("http://93.184.216.34/", deadline)
+            .is_ok()
+    );
+
+    let relaxed = DestinationPolicy::with_characterization_mode(SystemResolver, true);
+    assert!(relaxed.validate("http://127.0.0.1/", deadline).is_ok());
+    assert!(
+        relaxed
+            .validate("http://target.internal/", deadline)
+            .is_err()
     );
 }
 
