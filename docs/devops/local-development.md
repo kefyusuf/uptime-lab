@@ -72,7 +72,7 @@ UPTIME_LAB_INTERNAL_AUTH_TOKEN=${UPTIME_LAB_INTERNAL_AUTH_TOKEN:-uptime_lab_inte
 
 The API serves the internal Checker routes on the dedicated `:8081` listener (not the public `:8080` listener) and requires the shared bearer token above; override `UPTIME_LAB_INTERNAL_AUTH_TOKEN` on the host to use a different local secret.
 
-The public API likewise requires `UPTIME_LAB_PUBLIC_AUTH_TOKEN` (minimum 32 characters, supplied by the Compose default for local evaluation); the web gateway injects it server-side from the same host variable, so override it once on the host before any use beyond throwaway local evaluation.
+The public API likewise requires authentication: browser traffic logs in at `/login` (the Compose bootstrap defaults seed `admin` / `uptime_lab_admin_local` on first boot — change or unset them beyond throwaway local evaluation), while direct API calls from scripts use the machine bearer `UPTIME_LAB_PUBLIC_AUTH_TOKEN` (minimum 32 characters; the gateway itself injects no credential).
 
 To enable internal TLS or mTLS, mount PEM files into the `api` and `checker` services via a Compose override, set `UPTIME_LAB_CONTROL_PLANE_URL=https://api:8081`, and configure the matching `UPTIME_LAB_INTERNAL_TLS_*_FILE` / `UPTIME_LAB_CONTROL_PLANE_TLS_*_FILE` paths inside the containers (see `.env.example` comments). The bearer tokens remain required with TLS enabled.
 
@@ -314,14 +314,14 @@ Use a distinct `COMPOSE_PROJECT_NAME`.
 
 ## Current Limitations
 
-- Web serves the React client and proxies only the ten public Go operations. It starts independently with build-asset health.
+- Web serves the React client and proxies only the twenty-one public Go operations. It starts independently with build-asset health.
 - Public Monitoring surface covers Monitor create/read/list, latest terminal result, current availability assessment, pause/resume scheduling, confirmed delete, bounded check-run history and target-URL edit.
 - Bounded check-run history (newest-50 terminal retention) is available; unbounded full CheckRun history and materialized availability history remain unavailable.
-- Monitor lifecycle mutations are local-only and unauthenticated.
+- Monitor lifecycle mutations require an authenticated session (or the machine bearer) and remain local-only via the loopback-published gateway.
 - Only one logical Checker process is supported.
 - Production probe execution rejects private/non-public destinations.
 - No application host port is exposed.
-- Authentication/authorization, CORS/rate limiting, ingress/TLS, and production deployment topology remain deferred.
+- Ingress/TLS and production deployment topology remain deferred (authentication/authorization and rate limiting are implemented).
 
 ## Related Architecture
 

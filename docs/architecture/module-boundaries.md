@@ -28,7 +28,20 @@ internal/modules/monitoring/
 └── module.go
 ~~~
 
-Platform runtime remains under `internal/platform` and stays business-module independent.
+Identity source owns operator authentication and authorization:
+
+~~~text
+internal/modules/identity/
+├── domain/        roles, usernames, password hashing, session identity
+├── application/   login/logout/session validation, user administration, bootstrap
+├── ports/
+├── adapters/
+│   ├── http/          auth and admin-user transport
+│   └── postgres/
+└── module.go
+~~~
+
+Platform runtime remains under `internal/platform` and stays business-module independent. Monitoring consumes resolved identities only through the request context (the platform layer rejects viewer mutations before dispatch).
 
 ### Domain
 

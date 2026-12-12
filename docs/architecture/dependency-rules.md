@@ -71,7 +71,7 @@ Current sources:
 - public: `contracts/openapi/public.yaml`;
 - internal: `contracts/openapi/internal.yaml`.
 
-The public Go adapter implements the eleven contracted Monitor operations (registration, inventory, read, latest result, availability, scheduling, deletion, history, target edit, incidents). Web forwards only these eleven operations through its same-origin gateway.
+The public Go adapters implement the twenty-one contracted operations: thirteen monitoring operations (registration, inventory, read, latest result, availability, scheduling, deletion, history, target edit, per-monitor incidents, open incidents, system status) and eight identity operations (login, logout, me, user list/create, role, disabled, delete). Web forwards only these twenty-one operations through its same-origin gateway.
 
 The internal Go/Rust contract implements exactly:
 
