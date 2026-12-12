@@ -13,6 +13,8 @@ export type {
   SystemStatus,
   SessionRole,
   SessionUser,
+  UserAdminView,
+  UserListPage,
   ClientError,
   ReadResult,
   CreateOutcome,

@@ -230,6 +230,54 @@ describe('Monitor client', () => {
       }),
     );
   });
+  it('reads and creates admin users with safe problem details', async () => {
+    const admin = {
+      id: '018f22d3-1d6a-7cc0-a37b-46fc3fafdcb2',
+      username: 'admin1',
+      role: 'admin',
+      disabled: false,
+      createdAt: '2026-11-01T12:00:00.123456Z',
+    };
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ items: [admin] }))
+      .mockResolvedValueOnce(Response.json(admin, { status: 201 }))
+      .mockResolvedValueOnce(
+        Response.json(
+          {
+            type: 'about:blank',
+            title: 'Conflict',
+            status: 409,
+            detail: 'The username is already taken.',
+          },
+          { status: 409 },
+        ),
+      );
+    const api = createMonitorClient(fetcher);
+    expect(await api.listUsers(signal())).toEqual({
+      kind: 'success',
+      data: { items: [admin] },
+    });
+    expect(fetcher).toHaveBeenCalledWith(
+      '/api/admin/users',
+      expect.objectContaining({ method: 'GET' }),
+    );
+    expect(
+      await api.createUser(
+        { username: 'admin1', password: 'whatever-password', role: 'viewer' },
+        signal(),
+      ),
+    ).toEqual({ kind: 'success', data: admin });
+    expect(
+      await api.createUser(
+        { username: 'admin1', password: 'whatever-password', role: 'viewer' },
+        signal(),
+      ),
+    ).toMatchObject({
+      kind: 'error',
+      error: { status: 409, message: 'The username is already taken.' },
+    });
+  });
   it('logs out with a JSON POST and maps 204 to success', async () => {
     const fetcher = vi
       .fn<typeof fetch>()

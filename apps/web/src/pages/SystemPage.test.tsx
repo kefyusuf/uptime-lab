@@ -13,6 +13,11 @@ function client(status: {
     login: vi.fn(),
     logout: vi.fn(),
     me: vi.fn(),
+    listUsers: vi.fn(),
+    createUser: vi.fn(),
+    setUserRole: vi.fn(),
+    setUserDisabled: vi.fn(),
+    deleteUser: vi.fn(),
     getSystemStatus: vi.fn().mockResolvedValue({
       kind: 'success',
       data: status,

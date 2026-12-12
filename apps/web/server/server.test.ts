@@ -180,7 +180,7 @@ it('logs monitor PATCH with bounded metadata only', async () => {
     'status',
   ]);
 });
-it.each(['/monitors', '/incidents', '/system', '/login'])(
+it.each(['/monitors', '/incidents', '/system', '/users', '/login'])(
   'serves the app shell for direct navigation to %s',
   async (path) => {
     const html = await call(path);

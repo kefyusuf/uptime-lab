@@ -94,6 +94,7 @@ export function serveAsset(
     path === '/monitors' ||
     path === '/incidents' ||
     path === '/system' ||
+    path === '/users' ||
     path === '/login' ||
     /^\/monitors\/[A-Za-z0-9-]+$/.test(path);
   const asset = index.files.get(path);

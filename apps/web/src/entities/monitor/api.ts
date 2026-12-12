@@ -7,6 +7,8 @@ import {
   decodeOpenIncidentPage,
   decodeSessionUser,
   decodeSystemStatus,
+  decodeUserAdminView,
+  decodeUserListPage,
 } from './decode';
 import {
   decodeAvailability,
@@ -22,6 +24,71 @@ const uncertain = {
   message:
     'The Monitor may have been created. Retrying can create a duplicate.',
 } as const;
+
+// Server problem details for user administration are fixed safe strings;
+// surface the known ones verbatim so guards (duplicate username, last
+// admin) read clearly, and keep everything else generic.
+const knownUserDetails = new Set([
+  'The username is already taken.',
+  'The last admin cannot be removed or demoted.',
+  'The last admin cannot be disabled.',
+  'The last admin cannot be deleted.',
+  'The user was not found.',
+  'The user request is invalid.',
+]);
+
+function userProblemMessage(value: unknown, status: number): string {
+  if (
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    typeof (value as { detail?: unknown }).detail === 'string' &&
+    knownUserDetails.has((value as { detail: string }).detail)
+  )
+    return (value as { detail: string }).detail;
+  if (status === 403) return 'The admin role is required.';
+  if (status === 404) return 'The user was not found.';
+  return 'The user request failed.';
+}
+
+async function userMutation<T>(
+  fetchImpl: typeof fetch,
+  path: string,
+  method: 'PATCH',
+  body: unknown,
+  signal: AbortSignal,
+  decode: (value: unknown) => T,
+): Promise<ReadResult<T>> {
+  try {
+    const response = await requestJson(fetchImpl, path, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal,
+    });
+    if (response.status !== 200)
+      return {
+        kind: 'error',
+        error: {
+          kind: 'http',
+          status: response.status,
+          message: userProblemMessage(response.value, response.status),
+        },
+      };
+    return { kind: 'success', data: decode(response.value) };
+  } catch (error) {
+    return {
+      kind: 'error',
+      error: {
+        kind:
+          error instanceof ResponseDecodeError || error instanceof SyntaxError
+            ? 'invalid_response'
+            : 'transport',
+        message: 'Unable to update the user.',
+      },
+    };
+  }
+}
 export function createMonitorClient(fetchImpl: typeof fetch): MonitorClient {
   async function read<T>(
     path: string,
@@ -381,6 +448,128 @@ export function createMonitorClient(fetchImpl: typeof fetch): MonitorClient {
       }
     },
     me: (signal) => read('/api/auth/me', signal, decodeSessionUser),
+    async listUsers(signal) {
+      try {
+        const response = await requestJson(fetchImpl, '/api/admin/users', {
+          method: 'GET',
+          signal,
+        });
+        if (response.status !== 200)
+          return {
+            kind: 'error',
+            error: {
+              kind: 'http',
+              status: response.status,
+              message:
+                response.status === 403
+                  ? 'The admin role is required.'
+                  : 'The user list read failed.',
+            },
+          };
+        return {
+          kind: 'success',
+          data: decodeUserListPage(response.value),
+        };
+      } catch (error) {
+        return {
+          kind: 'error',
+          error: {
+            kind:
+              error instanceof ResponseDecodeError ||
+              error instanceof SyntaxError
+                ? 'invalid_response'
+                : 'transport',
+            message: 'Unable to read a valid server response.',
+          },
+        };
+      }
+    },
+    async createUser(input, signal) {
+      try {
+        const response = await requestJson(fetchImpl, '/api/admin/users', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(input),
+          signal,
+        });
+        if (response.status !== 201)
+          return {
+            kind: 'error',
+            error: {
+              kind: 'http',
+              status: response.status,
+              message: userProblemMessage(response.value, response.status),
+            },
+          };
+        return {
+          kind: 'success',
+          data: decodeUserAdminView(response.value),
+        };
+      } catch (error) {
+        return {
+          kind: 'error',
+          error: {
+            kind:
+              error instanceof ResponseDecodeError ||
+              error instanceof SyntaxError
+                ? 'invalid_response'
+                : 'transport',
+            message: 'Unable to create the user.',
+          },
+        };
+      }
+    },
+    async setUserRole(id, role, signal) {
+      return userMutation(
+        fetchImpl,
+        `/api/admin/users/${encodeURIComponent(id)}/role`,
+        'PATCH',
+        { role },
+        signal,
+        decodeUserAdminView,
+      );
+    },
+    async setUserDisabled(id, disabled, signal) {
+      return userMutation(
+        fetchImpl,
+        `/api/admin/users/${encodeURIComponent(id)}/disabled`,
+        'PATCH',
+        { disabled },
+        signal,
+        decodeUserAdminView,
+      );
+    },
+    async deleteUser(id, signal) {
+      try {
+        const response = await requestJson(
+          fetchImpl,
+          `/api/admin/users/${encodeURIComponent(id)}`,
+          { method: 'DELETE', signal },
+        );
+        if (response.status !== 204)
+          return {
+            kind: 'error',
+            error: {
+              kind: 'http',
+              status: response.status,
+              message: userProblemMessage(response.value, response.status),
+            },
+          };
+        return { kind: 'success', data: null };
+      } catch (error) {
+        return {
+          kind: 'error',
+          error: {
+            kind:
+              error instanceof ResponseDecodeError ||
+              error instanceof SyntaxError
+                ? 'invalid_response'
+                : 'transport',
+            message: 'Unable to delete the user.',
+          },
+        };
+      }
+    },
     getSystemStatus: (signal) =>
       read('/api/system/status', signal, decodeSystemStatus),
     getMonitor: (id, signal) => read(resource(id), signal, decodeMonitor),

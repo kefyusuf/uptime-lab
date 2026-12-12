@@ -44,6 +44,16 @@ export interface SessionUser {
   username: string;
   role: SessionRole;
 }
+export interface UserAdminView {
+  id: string;
+  username: string;
+  role: SessionRole;
+  disabled: boolean;
+  createdAt: string;
+}
+export interface UserListPage {
+  items: UserAdminView[];
+}
 export interface MonitorScheduling {
   state: 'active' | 'paused';
 }
@@ -149,6 +159,22 @@ export interface MonitorClient {
   ): Promise<ReadResult<SessionUser>>;
   logout(signal: AbortSignal): Promise<ReadResult<null>>;
   me(signal: AbortSignal): Promise<ReadResult<SessionUser>>;
+  listUsers(signal: AbortSignal): Promise<ReadResult<UserListPage>>;
+  createUser(
+    input: { username: string; password: string; role: SessionRole },
+    signal: AbortSignal,
+  ): Promise<ReadResult<UserAdminView>>;
+  setUserRole(
+    id: string,
+    role: SessionRole,
+    signal: AbortSignal,
+  ): Promise<ReadResult<UserAdminView>>;
+  setUserDisabled(
+    id: string,
+    disabled: boolean,
+    signal: AbortSignal,
+  ): Promise<ReadResult<UserAdminView>>;
+  deleteUser(id: string, signal: AbortSignal): Promise<ReadResult<null>>;
   listMonitors(
     input: { limit: number; cursor: string | null },
     signal: AbortSignal,
