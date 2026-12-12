@@ -34,12 +34,14 @@ public address, or a policy-scoped test harness), live measurement is deferred a
 only backfilled-evidence analysis (below) may run. Do not substitute arbitrary
 third-party targets.
 
-**Status (2026-12-11):** the backfilled-evidence analysis was executed and
+**Status (2026-12-11, updated 2026-12-12):** the backfilled-evidence analysis was executed and
 recorded in `scheduler-characterization-evidence.md` (claim-path sub-millisecond
 at 25×50 scale; no scheduler redesign justified; indexed `next_check_at` stays
-deferred). The live-probe portion remains deferred by owner decision — no
-package-owned controlled target has been approved — and this protocol is retained
-for whenever that gate opens.
+deferred). The live-probe portion was then executed on 2026-12-12 against a
+package-owned local target using the test-policy characterization runner
+(production destination policy unchanged); results are recorded in the same
+evidence document. Bounded re-runs remain possible via
+`scripts/characterization/run-live-characterization.sh`.
 
 ## Bounded protocol (when the gate is met)
 

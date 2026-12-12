@@ -122,6 +122,7 @@ impl ValidatedDestination {
 
 pub struct DestinationPolicy<R> {
     resolver: R,
+    characterization_mode: bool,
 }
 
 impl<R> DestinationPolicy<R>
@@ -129,7 +130,20 @@ where
     R: Resolver,
 {
     pub const fn new(resolver: R) -> Self {
-        Self { resolver }
+        Self {
+            resolver,
+            characterization_mode: false,
+        }
+    }
+
+    /// Characterization policy for the measurement runner only: accepts
+    /// non-public destinations so package-owned local targets can be
+    /// probed. Production probing always uses `new` (public addresses only).
+    pub const fn with_characterization_mode(resolver: R, characterization_mode: bool) -> Self {
+        Self {
+            resolver,
+            characterization_mode,
+        }
     }
 
     pub const fn resolver(&self) -> &R {
@@ -183,7 +197,9 @@ where
             }
         };
 
-        if addresses.iter().any(|address| !is_public_address(*address)) {
+        if !self.characterization_mode
+            && addresses.iter().any(|address| !is_public_address(*address))
+        {
             return Err(DestinationError::PolicyRejected);
         }
 

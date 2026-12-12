@@ -70,13 +70,85 @@ assertions in the suite passed again (the recorded 2026-11-10 plans in
   separated by live mixes because no live probing ran; the smoke
   observation above is a single healthy-target datapoint, not a mix.
 
-## Deferred (owner decision)
+## Live characterization (executed 2026-12-12)
 
-Live healthy/slow/timeout-heavy/failure-heavy mixes and
-checker/API interruption runs require a package-owned controlled target
-compatible with the production destination policy (public unicast only).
-That approval has not been given and no third-party target was
-substituted. The protocol in `scheduler-detection-characterization.md`
-is retained so the live portion can be executed later under the same
-bounded rules; until then Path A stands and no supported-count or SLO
-claim is made.
+The protocol's live portion ran against a package-owned local target
+(`scripts/characterization/target-server.mjs` on the characterization
+Compose network) driven by the test-policy `characterization-runner`
+binary — the production worker/control-plane/probe stack with the
+destination policy relaxed for non-public addresses. The production
+checker binary and its public-unicast policy are unchanged; the runner
+is never shipped in the canonical checker image.
+
+Run shape (bounded by the protocol): 12 monitors (3 per mix:
+healthy/slow-6s/timeout-blackhole/failure-500), single runner with
+4 probe slots, 60-second completion cadence, 10-second probe timeout.
+Timeline (UTC): monitors created 10:50:06, checker started 10:51:31,
+failure1 flipped error→healthy 10:55:31, checker stopped 10:58:32 and
+restarted 11:00:06, measurement ended 11:03:06. Reproduce with
+`scripts/characterization/run-live-characterization.sh`.
+
+### Offered vs completed (123 offered, 122 completed, 0 pending at end)
+
+| Mix | Monitors | Completed each | Outcome kinds |
+|---|---|---|---|
+| healthy | 3 | 10–11 | http_response 200 (probe 1–38 ms) |
+| slow | 3 | 10 | http_response 200 (probe ~6.0 s) |
+| timeout | 3 | 9 | timeout (probe ~10.2 s, at the 10 s deadline) |
+| failure (500) | 2 | 10 | http_response 500 throughout |
+| failure→recovered | 1 | 10 | 4× http_response 500, then 6× 200 after the flip |
+
+No unknown/inconclusive outcomes occurred (no worker_timeout or
+policy_rejected rows); timeout monitors complete fewer runs because
+each cycle is cadence-plus-probe-time (≈70 s).
+
+### Due-to-claim delay (derived: issued_at − (previous completed_at + 60 s))
+
+Pre-interruption medians are sub-second on every mix (healthy 0.40 s /
+slow 0.51 s / timeout 0.43 s / failure 0.68 s; maxima ≤ 5.2 s), so the
+claim path is not the detection bottleneck live either. Runs issued
+immediately after the checker restart show 47–91 s derived delay —
+the 90-second stop — after which cadence re-syncs.
+
+### Detection and recovery elapsed (durable incident instants)
+
+- Fast-failure detection (first 500 → incident opened, N=3): 121–122 s.
+- Timeout detection (first timeout → opened, N=3): 142–146 s — each
+  10-second probe deadline extends its cycle, exactly as the
+  completion-based cadence predicts.
+- Recovery (failure1): flipped at 10:55:31, first success 10:55:41,
+  incident resolved 10:56:41.56 — 70 s flip→resolved, 60.3 s
+  first-success→resolved (M=2 at cadence).
+- Terminalization lag proxy (completed_at − (issued_at + duration)):
+  median 0.01–0.05 s per mix; isolated maxima ≤ 4.3 s around the
+  restart drain. Result persistence is not a visible delay contributor.
+
+### Interruption
+
+No runs were issued while the checker was stopped (10:58:32–11:00:03);
+the backlog was claimed immediately at restart (bulk issued_at
+11:00:04) with derived due delays matching the stop duration —
+reconciliation remains claim-driven, with no background progress
+while no worker polls. No pending run crossed its deadline during
+this stop, so expired-pending reconciliation to `worker_timeout`
+was not exercised live (it remains covered by the claim-path suites).
+
+### Live-run limits
+
+- 12 monitors, not the protocol's 25-monitor maximum; one host, one
+  runner, warm caches, loopback-grade target latency. Due-to-claim
+  delay is derived from stored timestamps (there is no persisted due
+  instant), so it is an approximation bounded by clock resolution of
+  the same database.
+- The runner's relaxed destination policy means target-answer timing
+  is measured faithfully, but production-policy rejections (by design)
+  are not part of this run.
+
+## Decision after live evidence
+
+The live measurements confirm the backfilled conclusions: detection
+elapsed time is dominated by the 60-second cadence, the N=3/M=2 fold,
+and probe deadlines — not by claim latency, scheduler throughput at
+this scale, or result persistence. No scheduler redesign is justified;
+the indexed `next_check_at` column stays deferred, and no
+supported-count or SLO claim is made. Path A stands.

@@ -9,19 +9,20 @@ COPY apps/checker/crates/checker/Cargo.toml crates/checker/Cargo.toml
 COPY apps/checker/crates/checker-core/Cargo.toml crates/checker-core/Cargo.toml
 COPY apps/checker/crates/control-plane-client/Cargo.toml crates/control-plane-client/Cargo.toml
 COPY apps/checker/crates/probe-http/Cargo.toml crates/probe-http/Cargo.toml
-RUN mkdir -p crates/checker/src crates/checker-core/src crates/control-plane-client/src crates/probe-http/src \
+RUN mkdir -p crates/checker/src/bin crates/checker-core/src crates/control-plane-client/src crates/probe-http/src \
     && printf '' > crates/checker/src/lib.rs \
     && printf 'fn main() {}\n' > crates/checker/src/main.rs \
+    && printf 'fn main() {}\n' > crates/checker/src/bin/characterization-runner.rs \
     && printf '' > crates/checker-core/src/lib.rs \
     && printf '' > crates/control-plane-client/src/lib.rs \
     && printf '' > crates/probe-http/src/lib.rs \
-    && cargo build --release --locked -p checker
+    && cargo build --release --locked -p checker --bin checker
 
 COPY apps/checker/ ./
 # COPY preserves checkout mtimes, which can predate the stub-source build
 # above; without touching, Cargo would mistake the stub binary for current.
 RUN find . -path ./target -prune -o -type f -exec touch {} + \
-    && cargo build --release --locked -p checker
+    && cargo build --release --locked -p checker --bin checker
 
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 
