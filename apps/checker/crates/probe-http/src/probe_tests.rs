@@ -198,8 +198,12 @@ fn test_client_config() -> Arc<ClientConfig> {
     roots
         .add(CertificateDer::from(CA_CERT_DER.to_vec()))
         .expect("add test CA");
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
     Arc::new(
-        ClientConfig::builder()
+        ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .expect("TLS protocol versions")
             .with_root_certificates(roots)
             .with_no_client_auth(),
     )
@@ -719,8 +723,12 @@ fn spawn_tls_server(response_bytes: Vec<u8>) -> (u16, thread::JoinHandle<()>) {
 
     let certificate = CertificateDer::from(SERVER_CERT_DER.to_vec());
     let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(SERVER_KEY_DER.to_vec()));
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
     let config = Arc::new(
-        ServerConfig::builder()
+        ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .expect("TLS server protocol versions")
             .with_no_client_auth()
             .with_single_cert(vec![certificate], key)
             .expect("TLS server config"),

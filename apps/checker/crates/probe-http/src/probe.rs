@@ -564,8 +564,12 @@ fn parse_response_head(bytes: &[u8]) -> Result<ResponseHead, HopError> {
 
 fn production_tls_config() -> Arc<ClientConfig> {
     let roots = RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
     Arc::new(
-        ClientConfig::builder()
+        ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .expect("ring default provider supports safe default TLS protocol versions")
             .with_root_certificates(roots)
             .with_no_client_auth(),
     )
