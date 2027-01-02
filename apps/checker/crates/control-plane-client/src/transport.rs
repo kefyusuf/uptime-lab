@@ -272,7 +272,12 @@ fn build_client_config(options: &TlsOptions) -> Result<Arc<ClientConfig>, Client
         }
     }
 
-    let builder = ClientConfig::builder().with_root_certificates(roots);
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let builder = ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|_| ClientConfigError::InvalidTlsConfig)?
+        .with_root_certificates(roots);
     let config = match (
         &options.client_certificate_pem,
         &options.client_private_key_pem,

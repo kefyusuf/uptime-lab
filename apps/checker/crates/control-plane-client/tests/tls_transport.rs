@@ -95,11 +95,15 @@ fn fixture_key() -> PrivateKeyDer<'static> {
 fn server_config(require_client_cert: bool) -> Arc<ServerConfig> {
     let certs = fixture_certs("tls_cert.pem");
     let key = fixture_key();
-    let builder = ServerConfig::builder();
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let builder = ServerConfig::builder_with_provider(Arc::clone(&provider))
+        .with_safe_default_protocol_versions()
+        .expect("server protocol versions");
     let builder = if require_client_cert {
         let mut roots = RootCertStore::empty();
         roots.add_parsable_certificates(fixture_certs("tls_ca.pem"));
-        let verifier = WebPkiClientVerifier::builder(Arc::new(roots))
+        let verifier = WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider)
             .build()
             .expect("client verifier");
         builder.with_client_cert_verifier(verifier)
